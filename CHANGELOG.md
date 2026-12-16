@@ -20,6 +20,9 @@ All notable changes to this project are documented in this file. The format foll
   as the Sessions tab does (Allow arms after a moment, and nothing is approved without you). When
   the account has reached its plan limit, each of its sessions has a **Hand over** button that
   names the account it goes to.
+- The round floating button uses the same badges as the mini tray: an amber number for the steps
+  waiting for your approval in all accounts (it was violet), and the clock in place of the red
+  dot when the account it shows has reached its plan limit.
 
 ## [1.1.0-preview.3] - 2026-10-29
 

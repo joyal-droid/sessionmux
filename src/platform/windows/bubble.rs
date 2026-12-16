@@ -1103,6 +1103,20 @@ mod tests {
                 Visual::default(),
             ),
             (
+                "x3-icon-waiting-limited".into(),
+                BubbleState {
+                    mode: BubbleMode::Icon,
+                    active: Some({
+                        let mut a = fake(1)[0].clone();
+                        a.limited = true;
+                        a
+                    }),
+                    accounts: fake(1),
+                    waiting: 3,
+                },
+                Visual::default(),
+            ),
+            (
                 "x3-tray-3-waiting-limited".into(),
                 BubbleState {
                     mode: BubbleMode::Tray,

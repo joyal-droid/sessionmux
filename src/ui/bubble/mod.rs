@@ -52,8 +52,8 @@ pub struct BubbleAccount {
     pub active: bool,
     /// Running but not signed in yet: the status dot is `--warn` amber instead of green.
     pub needs_sign_in: bool,
-    /// Hit its plan limit, shown even while not running: a clock badge on its tray avatar, a
-    /// `--danger` red status dot on the icon.
+    /// Hit its plan limit, shown even while not running: a clock badge in place of the status
+    /// dot, on its tray avatar and on the icon.
     pub limited: bool,
     /// Requests of this account waiting for the user's approval: an amber count badge on its
     /// tray avatar.
@@ -66,7 +66,7 @@ pub struct BubbleState {
     pub active: Option<BubbleAccount>,
     /// At most 3.
     pub accounts: Vec<BubbleAccount>,
-    /// All requests waiting for the user's approval: a count badge on the icon. The tray shows
+    /// All requests waiting for the user's approval: an amber count badge on the icon. The tray shows
     /// each account's own count on its avatar and only the rest on the "⋯" button.
     pub waiting: usize,
 }

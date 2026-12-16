@@ -45,8 +45,6 @@ pub const ACCENT: u32 = 0x8A7CFF;
 pub const SUCCESS: u32 = 0x34D399;
 /// `--warn` (dark theme; the bubble is always dark).
 pub const WARN: u32 = 0xFBBF24;
-/// `--danger` (dark theme).
-pub const DANGER: u32 = 0xF87171;
 /// Text on a `--warn` fill.
 pub const ON_WARN: u32 = 0x412402;
 pub const BG_SOLID: u32 = 0x101114;
@@ -251,11 +249,9 @@ fn initials_of(a: &BubbleAccount) -> String {
     }
 }
 
-/// Colour of an account's status dot (running, or limited).
+/// Colour of a running account's status dot.
 fn status_color(a: &BubbleAccount) -> u32 {
-    if a.limited {
-        DANGER
-    } else if a.needs_sign_in {
+    if a.needs_sign_in {
         WARN
     } else {
         SUCCESS
@@ -305,25 +301,19 @@ fn icon(sc: &mut Scene, st: &BubbleState, v: Visual) {
             // Faint dark hairline between fill and ring.
             sc.ring(c, c, r - 3.0 * s, 1.0 * s, rgba(BLACK, 0.18));
             label(sc, &initials_of(a), 15.0 * s, c, c);
-            if a.running || a.limited {
+            if a.limited {
+                limit_badge(sc, c + 19.0 * s, c + 19.0 * s, s);
+            } else if a.running {
                 let d = c + 19.5 * s;
                 sc.circle(d, d, 7.0 * s, rgba(BG_SOLID, 1.0));
                 sc.circle(d, d, 5.0 * s, rgba(status_color(a), 1.0));
             }
         }
     }
+    // Every account's requests: the icon shows one account but speaks for all of them.
     if st.waiting > 0 {
-        count_badge(sc, st.waiting, c + 19.0 * s, c - 19.0 * s, s, BadgeTone::Accent);
+        count_badge(sc, st.waiting, c + 19.0 * s, c - 19.0 * s, s);
     }
-}
-
-/// The fill of a count badge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BadgeTone {
-    /// Accent with white text: the icon's total.
-    Accent,
-    /// `--warn` amber with dark text: waiting for the user, in the tray.
-    Waiting,
 }
 
 /// Requests waiting in the tray that no shown avatar carries: the "⋯" button's count.
@@ -342,8 +332,9 @@ fn limit_badge(sc: &mut Scene, cx: f32, cy: f32, s: f32) {
     sc.rrect(cx - hw, cy - hw, cx + 3.2 * s, cy + hw, hw, hand);
 }
 
-/// Count badge (`9+` above nine) centred on (cx, cy), ringed in the bubble colour.
-fn count_badge(sc: &mut Scene, n: usize, cx: f32, cy: f32, s: f32, tone: BadgeTone) {
+/// Waiting-count badge (`9+` above nine) centred on (cx, cy): dark on `--warn` amber, ringed in
+/// the bubble colour.
+fn count_badge(sc: &mut Scene, n: usize, cx: f32, cy: f32, s: f32) {
     let text = badge_label(n);
     let half = if text.chars().count() > 1 { 3.5 * s } else { 0.0 };
     let r = 8.0 * s;
@@ -355,16 +346,8 @@ fn count_badge(sc: &mut Scene, n: usize, cx: f32, cy: f32, s: f32, tone: BadgeTo
         r + 2.0 * s,
         rgba(BG_SOLID, 1.0),
     );
-    match tone {
-        BadgeTone::Accent => {
-            sc.rrect(cx - r - half, cy - r, cx + r + half, cy + r, r, rgba(ACCENT, 1.0));
-            label(sc, &text, 10.0 * s, cx, cy);
-        }
-        BadgeTone::Waiting => {
-            sc.rrect(cx - r - half, cy - r, cx + r + half, cy + r, r, rgba(WARN, 1.0));
-            sc.text(&text, 10.0 * s, cx, cy, rgba(ON_WARN, 1.0), None);
-        }
-    }
+    sc.rrect(cx - r - half, cy - r, cx + r + half, cy + r, r, rgba(WARN, 1.0));
+    sc.text(&text, 10.0 * s, cx, cy, rgba(ON_WARN, 1.0), None);
 }
 
 /// Tray mode: glass pill, grip, up to 3 avatars with their waiting count and limit badge, "⋯"
@@ -421,7 +404,7 @@ fn tray(sc: &mut Scene, st: &BubbleState, v: Visual) {
             sc.circle(dx, dy, 4.0 * s, rgba(status_color(a), 1.0));
         }
         if a.waiting > 0 {
-            count_badge(sc, a.waiting, cx + 14.0 * s, cy - 14.0 * s, 0.875 * s, BadgeTone::Waiting);
+            count_badge(sc, a.waiting, cx + 14.0 * s, cy - 14.0 * s, 0.875 * s);
         }
     }
     // "⋯" button: 32 px round glass.
@@ -442,7 +425,7 @@ fn tray(sc: &mut Scene, st: &BubbleState, v: Visual) {
     }
     let rest = tray_rest(st);
     if rest > 0 {
-        count_badge(sc, rest, mc + 11.0, TRAY_CY - 11.0, 0.875, BadgeTone::Waiting);
+        count_badge(sc, rest, mc + 11.0, TRAY_CY - 11.0, 0.875);
     }
 }
 
@@ -484,8 +467,26 @@ mod tests {
         assert_eq!(status_color(&a), SUCCESS);
         a.needs_sign_in = true;
         assert_eq!(status_color(&a), WARN);
-        a.limited = true;
-        assert_eq!(status_color(&a), DANGER);
+    }
+
+    #[test]
+    fn the_icon_speaks_for_every_account() {
+        let mut active = acct("a", "Work", 0x5B9CF6, true, true);
+        let mut st =
+            BubbleState { mode: BubbleMode::Icon, active: Some(active.clone()), accounts: fake(3), waiting: 3 };
+        // All waiting requests, whichever account they belong to, dark on amber.
+        let sc = scene(&st, Visual::default());
+        assert!(sc.prims.iter().any(|p| matches!(p,
+            Prim::Text { text, color, shadow, .. } if text == "3" && color.rgb == ON_WARN && shadow.is_none())));
+        // At the plan limit the clock replaces the status dot, running or not.
+        st.waiting = 0;
+        let running = scene(&st, Visual::default()).prims.len();
+        active.limited = true;
+        st.active = Some(active.clone());
+        assert_eq!(scene(&st, Visual::default()).prims.len(), running + 2);
+        active.running = false;
+        st.active = Some(active);
+        assert_eq!(scene(&st, Visual::default()).prims.len(), running + 2);
     }
 
     #[test]

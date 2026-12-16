@@ -88,7 +88,10 @@ on macOS). The macOS bubble draws its text with the system font at the same size
 - **Icon mode** (80 × 80 window): a 52 px circle in the active account's colour with its initials
   (15 px), a 2.5 px `#8A7CFF` ring, a soft shadow made of three concentric translucent rings, and a
   10 px running dot (`#34D399`, or `#FBBF24` when the account still needs to sign in) with a 2 px
-  `#101114` ring. With no accounts, it is a `#8A7CFF` circle with a white "C".
+  `#101114` ring. With no accounts, it is a `#8A7CFF` circle with a white "C". It carries the
+  tray's badges at icon size: the count of every account's requests waiting for approval at the
+  top right (16 px, `#FBBF24` with `#412402` text), and the clock face (14 px) in place of the
+  running dot when the active account is at its plan limit.
 - **Mini tray** (72 px high): a `#101114` pill at 94 % opacity with a 1 px white 14 % border, a
   14 px grip (2 × 3 dots), up to three 36 px avatars in 44 px slots 6 px apart (12 px initials; the
   active one has a 2.5 px accent ring, the others a 2 px white 14 % ring; 8 px running dots), and a
