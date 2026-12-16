@@ -106,7 +106,9 @@ A click on a tray avatar opens that account's card: the panel's own window and p
 [attribution.md](attribution.md)) and shows a **Full panel** button in place of the tabs. Below
 it are the account's avatar and name, one status line (`--warn-text` while steps wait for
 approval, `--accent-text` while a session needs an answer, `--success-text` while its window is
-open, `--fg-muted` otherwise), up to five sessions with the waiting ones first, and one
+open, `--fg-muted` otherwise), the account's approval cards (the Sessions tab's own cards, without
+their account line and **Open in Claude** button), up to five sessions with the waiting ones
+first, each with a **Hand over** button while the account is at its plan limit, and one
 full-width button that opens or switches to the account's window. A second click on the same
 avatar closes the card; the **⋯** button turns it into the full panel.
 - Hovering an avatar scales it to 1.08. Dragging snaps to the nearest left or right screen edge

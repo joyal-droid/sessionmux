@@ -1891,3 +1891,16 @@ kbd {
   flex: 1;
   justify-content: center;
 }
+
+/* The account's approval cards, above its sessions. Its window has its own button below. */
+.peek__approvals { margin-bottom: var(--s-2); }
+.peek__approvals[hidden] { display: none; }
+.peek__approvals [data-key$="-open"] { display: none; }
+
+.peek__actions {
+  display: flex;
+  margin-top: 2px;
+}
+/* The card is one account's: its requests need no account line of their own. */
+.peek__approvals .appr__head .avatar,
+.peek__approvals .appr__acct { display: none; }

@@ -2204,6 +2204,7 @@ function initPanel() {
     if (!r.confirmed) return;
     state.busySessions.add(s.sessionId);
     renderSessions();
+    renderPeek();
     const res = await call('handOverSession', { sessionId: s.sessionId, fromId: from.id, to: to.id, restart: r.checked === true });
     state.busySessions.delete(s.sessionId);
     if (res && res.ok === false) {
@@ -2464,6 +2465,28 @@ function initPanel() {
     return card;
   }
 
+  /**
+   * Put every approval card where it is shown: in the account card while the window is the card
+   * of its account, else on the Sessions tab. Each list keeps the app's order (oldest first); a
+   * card already in place is not moved, so focus and a text selection inside it survive the poll.
+   */
+  function placeApprovals() {
+    const at = new Map([[approvalList, approvalList.firstElementChild], [peekApprovals, peekApprovals.firstElementChild]]);
+    for (const a of state.approvals) {
+      const card = approvalCards.get(a.id);
+      if (!card) continue;
+      const home = state.peekId && a.accountId === state.peekId ? peekApprovals : approvalList;
+      if (card.li === at.get(home)) {
+        at.set(home, card.li.nextElementSibling);
+        continue;
+      }
+      // Leaving the other list: its place marker must not travel along.
+      at.forEach((cur, list) => { if (cur === card.li) at.set(list, card.li.nextElementSibling); });
+      home.insertBefore(card.li, at.get(home));
+    }
+    peekApprovals.hidden = peekApprovals.childElementCount === 0;
+  }
+
   /** Remove a card; keyboard focus moves to the next card's Deny (never Allow) or the list. */
   function dropApproval(id) {
     const card = approvalCards.get(id);
@@ -2477,9 +2500,10 @@ function initPanel() {
       card.li.remove();
       if (hadFocus) {
         const deny = next && next.querySelector('[data-key$="-deny"]');
-        (deny || $('view-sessions')).focus({ preventScroll: true });
+        (deny || (state.peekId ? peekView : $('view-sessions'))).focus({ preventScroll: true });
       }
     }
+    peekApprovals.hidden = peekApprovals.childElementCount === 0;
     syncApprovalChrome();
   }
 
@@ -2536,14 +2560,7 @@ function initPanel() {
       armAllow(card);
       if (!seenApprovals.has(a.id)) { seenApprovals.add(a.id); fresh.push(a); }
     }
-    // Keep the cards in the app's order (oldest first); a card already in place is not moved,
-    // so focus and a text selection inside it survive the poll.
-    let at = approvalList.firstElementChild;
-    for (const a of valid) {
-      const li = approvalCards.get(a.id).li;
-      if (li === at) at = at.nextElementSibling;
-      else approvalList.insertBefore(li, at);
-    }
+    placeApprovals();
     for (const id of Array.from(seenApprovals)) if (!ids.has(id)) seenApprovals.delete(id);
     syncApprovalChrome();
     if (fresh.length) announceApprovals(fresh);
@@ -2551,8 +2568,18 @@ function initPanel() {
   }
 
   function announceApprovals(fresh) {
+    if (state.peekId) {
+      // An account card shows its own requests already; the others are on the Sessions tab.
+      fresh = fresh.filter((x) => x.accountId !== state.peekId);
+      if (!fresh.length) return;
+    }
     const a = fresh[0];
-    const show = state.tab === 'sessions' ? null : { label: 'Show', onClick: () => showTab('sessions') };
+    const toSessions = () => {
+      if (!state.peekId) { showTab('sessions'); return; }
+      state.tab = 'sessions';
+      call('showPanel');
+    };
+    const show = state.tab === 'sessions' && !state.peekId ? null : { label: 'Show', onClick: toSessions };
     if (fresh.length === 1) {
       toast('warn', 'Waiting for your approval', (a.accountName || 'Claude') + ' · ' + String(a.toolName || 'a tool') + ' in ' + approvalTitle(a), 8000, show);
     } else {
@@ -2603,6 +2630,7 @@ function initPanel() {
   const peekView = $('view-peek');
   const peekHead = $('peekHead');
   const peekList = $('peekList');
+  const peekApprovals = $('peekApprovals');
   const peekOpen = $('peekOpen');
   const peekOpenLabel = $('peekOpenLabel');
   const peekFull = $('peekFull');
@@ -2617,6 +2645,10 @@ function initPanel() {
     card.classList.toggle('card--peek', !!next);
     peekFull.hidden = !next;
     peekView.hidden = !next;
+    // The account's requests move into its card (or back to the Sessions tab) and arm afresh,
+    // so Allow is never live the moment they appear.
+    placeApprovals();
+    armAllCards();
     if (!next) {
       showTab(state.tab);
       return;
@@ -2630,10 +2662,18 @@ function initPanel() {
   function peekRow(acct, s) {
     const title = s.title && String(s.title).trim() ? String(s.title) : 'Untitled session';
     const leaf = cwdLeaf(s.cwd);
+    const busy = state.busySessions.has(s.sessionId);
+    // At the plan limit the session can carry on in another account.
+    const target = acct.limited ? handoverTarget(state.accounts, acct.id) : null;
+    const handover = acct.limited ? h('div', { class: 'peek__actions' }, h('button', {
+      class: 'btn btn--secondary btn--sm', type: 'button', disabled: busy,
+      title: target ? 'Copy this session to ' + target.name + ' and carry on there' : 'Hand this session over to another account',
+      on: { click: () => handOver(acct, s) },
+    }, icon('move'), target ? 'Hand over to ' + target.name : 'Hand over…')) : null;
     const waitKind = sessionWaitingKind(acct, s);
     const waitText = waitingLabel(waitKind);
     return h('li', {
-      class: 'sess',
+      class: 'sess' + (busy ? ' is-busy' : ''),
       attrs: { 'aria-label': title + (waitText ? ', ' + waitText.toLowerCase() : '') + (s.running ? ', running' : '') },
     },
     h('div', { class: 'sess__top' },
@@ -2652,7 +2692,8 @@ function initPanel() {
         dataset: { ts: String(s.lastActivityAt || s.createdAt || '') },
         title: absoluteTime(s.lastActivityAt || s.createdAt),
         text: relativeTime(s.lastActivityAt || s.createdAt) || '—',
-      })));
+      })),
+    handover);
   }
 
   /** Leave the card for the full panel, on the Sessions tab of the card's account. */

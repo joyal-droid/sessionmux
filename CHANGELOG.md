@@ -16,6 +16,10 @@ All notable changes to this project are documented in this file. The format foll
   instead of switching to its window at once: its name, what it needs from you, its latest
   sessions and a button that opens or switches to its window. Click the same account again to
   close the card, or **Full panel** (or **⋯**) for everything else.
+- The account card shows that account's requests waiting for approval with **Allow** and **Deny**,
+  as the Sessions tab does (Allow arms after a moment, and nothing is approved without you). When
+  the account has reached its plan limit, each of its sessions has a **Hand over** button that
+  names the account it goes to.
 
 ## [1.1.0-preview.3] - 2026-10-29
 
