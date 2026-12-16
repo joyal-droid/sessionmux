@@ -2393,6 +2393,7 @@ fn bubble_state(st: &AppState) -> BubbleState {
         active: Some(&a.id) == st.last_active.as_ref(),
         needs_sign_in: a.running && !a.signed_in,
         limited: a.limited.is_some(),
+        waiting: st.approvals.iter().filter(|p| p.account_id == a.id).count(),
     };
     BubbleState {
         mode: if bubble_mode_str(st) == "tray" { BubbleMode::Tray } else { BubbleMode::Icon },

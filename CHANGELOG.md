@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- The mini tray shows each account's state on its own avatar: an amber number for the steps
+  waiting for your approval in that account, and a small clock when the account has reached its
+  plan limit (in place of the red dot). The **⋯** button's number now counts only the requests
+  that belong to no avatar in the tray.
+
 ## [1.1.0-preview.3] - 2026-10-29
 
 The third macOS preview, a GitHub pre-release built from the `macos` branch, with a Windows

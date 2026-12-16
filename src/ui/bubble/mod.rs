@@ -25,7 +25,8 @@
 //! it and follows the pointer is `platform::bubble`.
 //!
 //! - Icon mode: the active account's circle (or "C"), its status dot and the waiting-count badge.
-//! - Tray mode ("mini tray"): a pill with a grip, up to 3 account avatars and a "⋯" button.
+//! - Tray mode ("mini tray"): a pill with a grip, up to 3 account avatars and a "⋯" button. An
+//!   avatar carries its account's waiting count and, at the plan limit, a clock badge.
 //! - A press that moves more than [`model::DRAG_THRESHOLD_DIP`] drags the bubble; on release it
 //!   snaps to the nearest left/right edge of the work area ([`BubbleEvent::DragEnd`]). Otherwise
 //!   the release is a click on what was pressed.
@@ -51,8 +52,12 @@ pub struct BubbleAccount {
     pub active: bool,
     /// Running but not signed in yet: the status dot is `--warn` amber instead of green.
     pub needs_sign_in: bool,
-    /// Hit its plan limit: the status dot is `--danger` red, shown even while not running.
+    /// Hit its plan limit, shown even while not running: a clock badge on its tray avatar, a
+    /// `--danger` red status dot on the icon.
     pub limited: bool,
+    /// Requests of this account waiting for the user's approval: an amber count badge on its
+    /// tray avatar.
+    pub waiting: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,7 +66,8 @@ pub struct BubbleState {
     pub active: Option<BubbleAccount>,
     /// At most 3.
     pub accounts: Vec<BubbleAccount>,
-    /// Requests waiting for the user's approval: a count badge on the bubble / the "⋯" button.
+    /// All requests waiting for the user's approval: a count badge on the icon. The tray shows
+    /// each account's own count on its avatar and only the rest on the "⋯" button.
     pub waiting: usize,
 }
 

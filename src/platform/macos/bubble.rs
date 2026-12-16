@@ -984,6 +984,7 @@ mod tests {
             active,
             needs_sign_in: false,
             limited: false,
+            waiting: 0,
         }
     }
 

@@ -1012,6 +1012,7 @@ mod tests {
             active,
             needs_sign_in: false,
             limited: false,
+            waiting: 0,
         }
     }
 
@@ -1108,7 +1109,9 @@ mod tests {
                     active: None,
                     accounts: {
                         let mut a = fake(3);
+                        a[0].waiting = 1;
                         a[1].limited = true;
+                        a[2].waiting = 10;
                         a
                     },
                     waiting: 12,

@@ -47,6 +47,8 @@ pub const SUCCESS: u32 = 0x34D399;
 pub const WARN: u32 = 0xFBBF24;
 /// `--danger` (dark theme).
 pub const DANGER: u32 = 0xF87171;
+/// Text on a `--warn` fill.
+pub const ON_WARN: u32 = 0x412402;
 pub const BG_SOLID: u32 = 0x101114;
 pub const FG: u32 = 0xECEDEF;
 pub const FG_MUTED: u32 = 0x9A9DA6;
@@ -311,12 +313,37 @@ fn icon(sc: &mut Scene, st: &BubbleState, v: Visual) {
         }
     }
     if st.waiting > 0 {
-        count_badge(sc, st.waiting, c + 19.0 * s, c - 19.0 * s, s);
+        count_badge(sc, st.waiting, c + 19.0 * s, c - 19.0 * s, s, BadgeTone::Accent);
     }
 }
 
-/// Accent count badge (`9+` above nine) centred on (cx, cy), ringed in the bubble colour.
-fn count_badge(sc: &mut Scene, n: usize, cx: f32, cy: f32, s: f32) {
+/// The fill of a count badge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BadgeTone {
+    /// Accent with white text: the icon's total.
+    Accent,
+    /// `--warn` amber with dark text: waiting for the user, in the tray.
+    Waiting,
+}
+
+/// Requests waiting in the tray that no shown avatar carries: the "⋯" button's count.
+fn tray_rest(st: &BubbleState) -> usize {
+    let shown: usize = st.accounts.iter().take(MAX_TRAY).map(|a| a.waiting).sum();
+    st.waiting.saturating_sub(shown)
+}
+
+/// Plan-limit badge centred on (cx, cy): a muted clock face ringed in the bubble colour.
+fn limit_badge(sc: &mut Scene, cx: f32, cy: f32, s: f32) {
+    sc.circle(cx, cy, 9.0 * s, rgba(BG_SOLID, 1.0));
+    sc.circle(cx, cy, 7.0 * s, rgba(FG_MUTED, 1.0));
+    // Hands: twelve o'clock and three o'clock, 1.4 px wide.
+    let (hw, hand) = (0.7 * s, rgba(BG_SOLID, 1.0));
+    sc.rrect(cx - hw, cy - 4.0 * s, cx + hw, cy + hw, hw, hand);
+    sc.rrect(cx - hw, cy - hw, cx + 3.2 * s, cy + hw, hw, hand);
+}
+
+/// Count badge (`9+` above nine) centred on (cx, cy), ringed in the bubble colour.
+fn count_badge(sc: &mut Scene, n: usize, cx: f32, cy: f32, s: f32, tone: BadgeTone) {
     let text = badge_label(n);
     let half = if text.chars().count() > 1 { 3.5 * s } else { 0.0 };
     let r = 8.0 * s;
@@ -328,11 +355,20 @@ fn count_badge(sc: &mut Scene, n: usize, cx: f32, cy: f32, s: f32) {
         r + 2.0 * s,
         rgba(BG_SOLID, 1.0),
     );
-    sc.rrect(cx - r - half, cy - r, cx + r + half, cy + r, r, rgba(ACCENT, 1.0));
-    label(sc, &text, 10.0 * s, cx, cy);
+    match tone {
+        BadgeTone::Accent => {
+            sc.rrect(cx - r - half, cy - r, cx + r + half, cy + r, r, rgba(ACCENT, 1.0));
+            label(sc, &text, 10.0 * s, cx, cy);
+        }
+        BadgeTone::Waiting => {
+            sc.rrect(cx - r - half, cy - r, cx + r + half, cy + r, r, rgba(WARN, 1.0));
+            sc.text(&text, 10.0 * s, cx, cy, rgba(ON_WARN, 1.0), None);
+        }
+    }
 }
 
-/// Tray mode: glass pill, grip, up to 3 avatars, "⋯" button.
+/// Tray mode: glass pill, grip, up to 3 avatars with their waiting count and limit badge, "⋯"
+/// button with the count no avatar carries.
 fn tray(sc: &mut Scene, st: &BubbleState, v: Visual) {
     let n = tray_n(st.accounts.len());
     let l = tray_layout(n);
@@ -377,10 +413,15 @@ fn tray(sc: &mut Scene, st: &BubbleState, v: Visual) {
             sc.circle(cx, cy, r, rgba(a.color, 1.0));
         }
         label(sc, &initials_of(a), 12.0 * s, cx, cy);
-        if a.running || a.limited {
+        if a.limited {
+            limit_badge(sc, cx + 14.0 * s, cy + 14.0 * s, s);
+        } else if a.running {
             let (dx, dy) = (cx + 15.0 * s, cy + 15.0 * s);
             sc.circle(dx, dy, 6.0 * s, rgba(BG_SOLID, 1.0));
             sc.circle(dx, dy, 4.0 * s, rgba(status_color(a), 1.0));
+        }
+        if a.waiting > 0 {
+            count_badge(sc, a.waiting, cx + 14.0 * s, cy - 14.0 * s, 0.875 * s, BadgeTone::Waiting);
         }
     }
     // "⋯" button: 32 px round glass.
@@ -399,8 +440,9 @@ fn tray(sc: &mut Scene, st: &BubbleState, v: Visual) {
     for k in -1..=1 {
         sc.circle(mc + k as f32 * 5.0, TRAY_CY, 1.3, dot);
     }
-    if st.waiting > 0 {
-        count_badge(sc, st.waiting, mc + 11.0, TRAY_CY - 11.0, 0.875);
+    let rest = tray_rest(st);
+    if rest > 0 {
+        count_badge(sc, rest, mc + 11.0, TRAY_CY - 11.0, 0.875, BadgeTone::Waiting);
     }
 }
 
@@ -419,6 +461,7 @@ mod tests {
             active,
             needs_sign_in: false,
             limited: false,
+            waiting: 0,
         }
     }
 
@@ -571,9 +614,37 @@ mod tests {
         assert_eq!((sc.w, sc.h), (230.0, 72.0));
         let t = texts(&sc);
         assert_eq!(t.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), ["MA", "WO", "SI", "9+"]);
+        // No avatar carries a request: the "⋯" button shows them all, dark on amber.
         assert!(sc.prims.iter().all(|p| match p {
+            Prim::Text { text, shadow, color, .. } if text == "9+" => shadow.is_none() && color.rgb == ON_WARN,
             Prim::Text { shadow, color, .. } => shadow.is_some() && color.rgb == WHITE,
             _ => true,
         }));
+    }
+
+    #[test]
+    fn tray_avatars_carry_their_own_state() {
+        let mut st = BubbleState { mode: BubbleMode::Tray, active: None, accounts: fake(3), waiting: 3 };
+        st.accounts[0].waiting = 2;
+        st.accounts[2].waiting = 1;
+        // Every request sits on an avatar, so the "⋯" button has no badge.
+        assert_eq!(tray_rest(&st), 0);
+        let t = texts(&scene(&st, Visual::default()));
+        assert_eq!(t.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), ["MA", "2", "WO", "SI", "1"]);
+        // One more from an account the tray does not show (or not matched to one yet).
+        st.waiting = 4;
+        assert_eq!(tray_rest(&st), 1);
+        assert_eq!(texts(&scene(&st, Visual::default())).last().unwrap().0, "1");
+        // A count below the avatars' sum never underflows.
+        st.waiting = 0;
+        assert_eq!(tray_rest(&st), 0);
+
+        // The limit badge replaces the status dot: one ring, one face and two hands.
+        let mut plain = BubbleState { mode: BubbleMode::Tray, active: None, accounts: fake(1), waiting: 0 };
+        let running = scene(&plain, Visual::default()).prims.len();
+        plain.accounts[0].limited = true;
+        assert_eq!(scene(&plain, Visual::default()).prims.len(), running + 2);
+        plain.accounts[0].running = false;
+        assert_eq!(scene(&plain, Visual::default()).prims.len(), running + 2);
     }
 }

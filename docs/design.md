@@ -93,6 +93,11 @@ on macOS). The macOS bubble draws its text with the system font at the same size
   14 px grip (2 × 3 dots), up to three 36 px avatars in 44 px slots 6 px apart (12 px initials; the
   active one has a 2.5 px accent ring, the others a 2 px white 14 % ring; 8 px running dots), and a
   32 px round **⋯** button.
+- **Tray badges.** An avatar with requests waiting for approval carries their count at its top
+  right: a 14 px `#FBBF24` pill with `#412402` text (`9+` above nine) and a 2 px `#101114` ring.
+  An account at its plan limit shows a 14 px `#9A9DA6` clock face with `#101114` hands and the
+  same ring at the bottom right, in place of the running dot. The **⋯** button carries only the
+  requests that no shown avatar does.
 - Hovering an avatar scales it to 1.08. Dragging snaps to the nearest left or right screen edge
   with a 12 px margin.
 
