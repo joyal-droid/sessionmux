@@ -178,6 +178,8 @@
     // ui
     togglePanel: method('togglePanel'),
     hidePanel: method('hidePanel'),
+    // leave an account card for the full panel
+    showPanel: method('showPanel'),
     pinPanel: function (pinned) { return invoke('pinPanel', [!!pinned]); },
     quit: method('quit'),
     openExternal: method('openExternal'),
@@ -197,6 +199,8 @@
     onActiveAccount: function (cb) { return subscribe('active-account', cb); },
     onSettings: function (cb) { return subscribe('settings', cb); },
     onShowTab: function (cb) { return subscribe('show-tab', cb); },
+    // 'show-card': an account id (the window is that account's card) or null (the full panel)
+    onShowCard: function (cb) { return subscribe('show-card', cb); },
     onDiscoveredChanged: function (cb) { return subscribe('discovered-changed', cb); },
     onSignInChanged: function (cb) { return subscribe('signin-changed', cb); },
     onHandover: function (cb) { return subscribe('handover-done', cb); },

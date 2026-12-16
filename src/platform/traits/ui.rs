@@ -94,20 +94,21 @@ pub trait GestureHost {
 pub trait PanelHost: Sized + HasWindowHandle {
     /// Name of the web engine, for error messages.
     const ENGINE: &'static str;
-    /// Create the window hidden; with `near` (an anchor and the preferred side, see
+    /// Create the window hidden; with `near` (an anchor, the preferred side and the size, see
     /// [`PanelHost::show_near`]) it is shown there at once without activation. A lost focus
     /// while visible reaches `ipc` as `__blur`, a close request as `hidePanel`.
-    fn create(ipc: Arc<dyn IpcHandler>, near: Option<(Rect, &str)>) -> Result<Self, String>;
+    fn create(ipc: Arc<dyn IpcHandler>, near: Option<(Rect, &str, (i32, i32))>) -> Result<Self, String>;
     /// The builder settings only this system has.
     fn configure(builder: WebViewBuilder<'_>) -> WebViewBuilder<'_>;
     /// Adjust the web view once it is built.
     fn after_build(&self, webview: &WebView);
     /// Place and show the window: beside a non-empty `anchor` rect (the bubble) on `side`
     /// ("left", "right", anything else = right if it fits, else left); above an empty rect's
-    /// point (the tray icon), or the cursor's when that point is (0, 0).
-    fn show_near(&self, anchor: Rect, side: &str);
-    /// Show without activation at (x, y), typically off-screen (smoke captures).
-    fn show_inactive_at(&self, x: i32, y: i32);
+    /// point (the tray icon), or the cursor's when that point is (0, 0). `size` is the window's
+    /// width and height in DIP: the panel's, or the smaller account card's.
+    fn show_near(&self, anchor: Rect, side: &str, size: (i32, i32));
+    /// Show without activation at (x, y) at `size` DIP, typically off-screen (smoke captures).
+    fn show_inactive_at(&self, x: i32, y: i32, size: (i32, i32));
     /// Make the window the one the user types into.
     fn activate(&self);
     fn hide(&self);

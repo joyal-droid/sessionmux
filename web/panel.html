@@ -54,7 +54,22 @@
         <button class="tab" role="tab" id="tab-settings" data-tab="settings" aria-controls="view-settings" aria-selected="false" tabindex="-1">Settings</button>
         <span class="tabs__indicator" id="tabIndicator" aria-hidden="true"></span>
       </nav>
+      <!-- Shown in place of the tabs while the window is an account card -->
+      <button class="btn btn--ghost btn--sm header__full" id="peekFull" type="button" hidden>Full panel</button>
     </header>
+
+    <!-- Account card: the window opened small from a tray avatar, filled by panel.js -->
+    <section class="view peek" id="view-peek" aria-label="Account" tabindex="-1" hidden>
+      <div class="peek__head" id="peekHead"></div>
+      <div class="scroll" id="peekScroll">
+        <ul class="peek__list" id="peekList" aria-label="Sessions"></ul>
+      </div>
+      <footer class="footer footer--peek">
+        <button class="btn btn--invert" id="peekOpen" type="button">
+          <span class="ico" data-icon="open"></span><span id="peekOpenLabel">Open window</span>
+        </button>
+      </footer>
+    </section>
 
     <!-- Accounts -->
     <section class="view" id="view-accounts" role="tabpanel" aria-labelledby="tab-accounts" tabindex="-1">

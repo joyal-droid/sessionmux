@@ -49,8 +49,9 @@ Sessionmux does this instead:
 
 - **Keeps every account signed in.** Each extra account gets its own Claude data folder, so all of
   them can be open at the same time and none of them has to log out.
-- **Switches in one click.** Click an account on the floating button or in the panel and its window
-  comes to the front, or starts if it is closed.
+- **Switches in a click or two.** Click an account in the panel and its window comes to the front,
+  or starts if it is closed. On the floating button's mini tray, a click on an account opens its
+  card first, with what it is doing and a button that opens its window.
 - **Moves your work with you.** A Code-tab session can be moved or copied to another account,
   transcript included, and continued there.
 
@@ -311,8 +312,8 @@ or the macOS app from source and compare it.
 2. **Add an account.** Click **Add account**, type a name such as "Work", pick a colour and click
    **Add & open**. A new Claude window opens; sign in there with Google, Apple or e-mail (on
    macOS 26.4 and later, with an e-mail code unless you turned sign-in routing on).
-3. **Switch.** Click an account on the floating button or in the panel (**Ctrl+Shift+Space**, or
-   **⌃⇧Space** on a Mac) to bring its window to the front. To take a session along, open the
+3. **Switch.** Click an account in the panel (**Ctrl+Shift+Space**, or **⌃⇧Space** on a Mac) to
+   bring its window to the front, or click it on the mini tray and use the button on its card. To take a session along, open the
    **Sessions** tab, pick the account it is in and choose **Move to** or **Copy to**.
 
 More detail: click a row's **…** menu to rename, recolour, close or remove an account; drag the

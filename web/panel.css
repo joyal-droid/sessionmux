@@ -1835,3 +1835,59 @@ kbd {
 }
 .dialog__code[hidden] { display: none; }
 .dialog__code:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* ---------- Account card: the window opened small from a tray avatar ---------- */
+
+.card--peek .tabs { display: none; }
+.header__full[hidden] { display: none; }
+
+.peek__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-1) var(--s-4) var(--s-3);
+}
+
+.peek__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.peek__name {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peek__status {
+  color: var(--fg-muted);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.01em;
+}
+.peek__status.is-warn { color: var(--warn-text); }
+.peek__status.is-accent { color: var(--accent-text); }
+.peek__status.is-running { color: var(--success-text); }
+
+.peek__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.peek__more {
+  display: flex;
+  justify-content: center;
+}
+
+.footer--peek .btn {
+  flex: 1;
+  justify-content: center;
+}

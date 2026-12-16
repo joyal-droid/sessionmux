@@ -202,6 +202,12 @@ fn steps(out_dir: &Path) -> Result<serde_json::Value, String> {
         app::smoke_show_tab("sessions");
         pump(APPROVALS_SETTLE_MS);
         capture(&out_dir.join("panel-approvals.png"))?;
+        // The same window as the card of the account those requests belong to.
+        app::smoke_show_card(Some("main"));
+        pump(1500);
+        capture(&out_dir.join("panel-card.png"))?;
+        app::smoke_show_card(None);
+        pump(300);
     }
     let Footprint { resident: rss_panel, private: private_panel, helpers: webview_procs } =
         <Os as Capture>::footprint(true);

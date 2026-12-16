@@ -32,6 +32,8 @@ use crate::platform::windows::win;
 use crate::platform::{PanelHost, Rect, WindowId};
 use crate::ui::ipc::{IpcHandler, IpcRequest};
 use crate::ui::panel::{rect_beside, rect_near_point, scaled, PANEL_GAP, PANEL_H, PANEL_W};
+#[cfg(test)]
+use crate::ui::panel::{CARD_H, CARD_W};
 use crate::util::log;
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use std::num::NonZeroIsize;
@@ -156,15 +158,15 @@ fn register_class() -> Result<(), String> {
     Ok(())
 }
 
-/// Where the panel goes for `anchor` (see `show_near`), in physical pixels.
-fn near_rect(anchor: Rect, side_pref: &str) -> Rect {
+/// Where a window of `size` DIP goes for `anchor` (see `show_near`), in physical pixels.
+fn near_rect(anchor: Rect, side_pref: &str, size: (i32, i32)) -> Rect {
     let has_rect = anchor.w > 0 && anchor.h > 0;
     if has_rect {
         let rc = RECT::from(anchor);
         // SAFETY: MonitorFromRect reads the RECT; DEFAULTTONEAREST always yields a monitor.
         let mon = unsafe { MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST) };
         let (area, s) = monitor_area_and_scale(mon);
-        rect_beside(anchor, area, side_pref, scaled(PANEL_W, s), scaled(PANEL_H, s), scaled(PANEL_GAP, s))
+        rect_beside(anchor, area, side_pref, scaled(size.0, s), scaled(size.1, s), scaled(PANEL_GAP, s))
     } else {
         let mut pt = POINT { x: anchor.x, y: anchor.y };
         if pt.x == 0 && pt.y == 0 {
@@ -174,7 +176,7 @@ fn near_rect(anchor: Rect, side_pref: &str) -> Rect {
         // SAFETY: MonitorFromPoint takes the point by value.
         let mon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
         let (area, s) = monitor_area_and_scale(mon);
-        rect_near_point((pt.x, pt.y), area, scaled(PANEL_W, s), scaled(PANEL_H, s), scaled(PANEL_GAP, s))
+        rect_near_point((pt.x, pt.y), area, scaled(size.0, s), scaled(size.1, s), scaled(PANEL_GAP, s))
     }
 }
 
@@ -231,7 +233,7 @@ impl HasWindowHandle for PanelWindow {
 impl PanelHost for PanelWindow {
     const ENGINE: &'static str = "WebView2";
 
-    fn create(ipc: Arc<dyn IpcHandler>, near: Option<(Rect, &str)>) -> Result<Self, String> {
+    fn create(ipc: Arc<dyn IpcHandler>, near: Option<(Rect, &str, (i32, i32))>) -> Result<Self, String> {
         register_class()?;
         let class = win::wide(CLASS_NAME);
         let title = win::wide(brand::NAME);
@@ -273,8 +275,8 @@ impl PanelHost for PanelWindow {
             log::debug(&format!("panel: rounded corners unavailable: {e}"));
         }
 
-        if let Some((anchor, side)) = near {
-            let r = near_rect(anchor, side);
+        if let Some((anchor, side, size)) = near {
+            let r = near_rect(anchor, side, size);
             // SAFETY: positioning and showing our own new window without activating it.
             unsafe {
                 let _ = SetWindowPos(hwnd, HWND_TOPMOST, r.x, r.y, r.w, r.h, SWP_SHOWWINDOW | SWP_NOACTIVATE);
@@ -297,15 +299,15 @@ impl PanelHost for PanelWindow {
         disable_default_context_menu(webview);
     }
 
-    fn show_near(&self, anchor: Rect, side: &str) {
-        self.place(near_rect(anchor, side), true);
+    fn show_near(&self, anchor: Rect, side: &str, size: (i32, i32)) {
+        self.place(near_rect(anchor, side, size), true);
     }
 
-    fn show_inactive_at(&self, x: i32, y: i32) {
+    fn show_inactive_at(&self, x: i32, y: i32, size: (i32, i32)) {
         // SAFETY: MonitorFromPoint takes the point by value.
         let mon = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
         let (_, s) = monitor_area_and_scale(mon);
-        self.place(Rect { x, y, w: scaled(PANEL_W, s), h: scaled(PANEL_H, s) }, false);
+        self.place(Rect { x, y, w: scaled(size.0, s), h: scaled(size.1, s) }, false);
     }
 
     fn activate(&self) {
@@ -362,14 +364,18 @@ mod tests {
         let w = PanelWindow::create(rec, None).expect("window");
         assert!(!w.is_visible());
         assert_ne!(w.window(), WindowId(0));
-        w.show_inactive_at(-10_000, 100);
+        w.show_inactive_at(-10_000, 100, (PANEL_W, PANEL_H));
         assert!(w.is_visible());
         w.hide();
         assert!(!w.is_visible());
         w.destroy();
         // An anchor rect places the panel beside it, inside the work area.
-        let r = near_rect(Rect { x: 200, y: 200, w: 80, h: 80 }, "right");
+        let anchor = Rect { x: 200, y: 200, w: 80, h: 80 };
+        let r = near_rect(anchor, "right", (PANEL_W, PANEL_H));
         assert!(r.w >= PANEL_W && r.h >= PANEL_H);
+        // The account card is the same window at its own, smaller size.
+        let c = near_rect(anchor, "right", (CARD_W, CARD_H));
+        assert!(c.w >= CARD_W && c.w < r.w && c.h >= CARD_H && c.h < r.h);
     }
 
     fn fake_account(id: &str, name: &str, color: &str, main: bool, running: bool) -> serde_json::Value {
@@ -434,7 +440,7 @@ mod tests {
         }
         assert!(panel.is_ready(), "no __ready; requests: {:?}", seen.iter().map(|r| &r.name).collect::<Vec<_>>());
         println!("ready: {} ms", t0.elapsed().as_millis());
-        panel.show_inactive_at(-10_000, 100);
+        panel.show_inactive_at(-10_000, 100, (PANEL_W, PANEL_H));
         let out = std::env::temp_dir();
         // Off-screen, Chromium only produces frames when asked: a throw-away capture starts the
         // card-in entrance animation, which has finished by the next capture.

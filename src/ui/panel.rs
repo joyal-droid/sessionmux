@@ -26,7 +26,7 @@
 //! ```ignore
 //! impl Panel {
 //!   pub fn create(ipc: Arc<dyn IpcHandler>) -> Result<Panel,String>
-//!   pub fn show_near(&self, anchor:Rect, side_pref:&str)
+//!   pub fn show_near(&self, anchor:Rect, side_pref:&str, size:(i32,i32))
 //!   pub fn hide(&self);  pub fn is_visible(&self)->bool;  pub fn window(&self)->WindowId
 //!   pub fn emit(&self, event:&str, payload:&serde_json::Value)
 //!   pub fn resolve(&self, id:u64, ok:bool, payload:&serde_json::Value)
@@ -57,7 +57,8 @@
 //! - Synthetic requests delivered to the handler with id 0: `__blur` (panel deactivated while
 //!   visible), `hidePanel` (close request, e.g. Alt+F4), `openExternal` [url] (window.open /
 //!   target=_blank). `__error` messages from the page are logged here as warnings and forwarded too.
-//! - `show_near(anchor, side)`: a non-empty anchor rect = the bubble → beside it ("left", "right",
+//! - `show_near(anchor, side, size)`: `size` is the panel's ([`PANEL_W`]×[`PANEL_H`]) or the
+//!   account card's ([`CARD_W`]×[`CARD_H`]); the page fills whatever the window is. A non-empty anchor rect = the bubble → beside it ("left", "right",
 //!   anything else = right if it fits, else left), vertically centred and clamped to the work
 //!   area; an empty rect whose x/y is not (0,0) = an anchor point (tray icon) and a fully
 //!   zero rect = the cursor → above the point (below if no room), horizontally centred.
@@ -82,6 +83,9 @@ use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 /// Panel size in DIPs.
 pub const PANEL_W: i32 = 380;
 pub const PANEL_H: i32 = 580;
+/// The account card's size in DIPs: the same window and page, opened from a tray avatar.
+pub const CARD_W: i32 = 320;
+pub const CARD_H: i32 = 400;
 /// Gap between the bubble (or tray point) and the panel, DIPs.
 pub const PANEL_GAP: i32 = 10;
 /// Custom protocol name serving `web/*`: the scheme of `brand::URL_SCHEME_HOST` ("sessionmux").
@@ -265,7 +269,7 @@ impl Panel {
     /// is shown there without activation right away, before the web view starts, so a cold
     /// reopen paints something within a frame instead of nothing for ~0.5-1 s. The caller still
     /// calls `show_near` afterwards to activate it.
-    pub fn create_near(ipc: Arc<dyn IpcHandler>, near: Option<(Rect, &str)>) -> Result<Panel, String> {
+    pub fn create_near(ipc: Arc<dyn IpcHandler>, near: Option<(Rect, &str, (i32, i32))>) -> Result<Panel, String> {
         let host = PanelWindow::create(ipc.clone(), near)?;
         match Self::build_webview(&host, ipc.clone()) {
             Ok((webview, shared, context)) => {
@@ -353,19 +357,19 @@ impl Panel {
         Ok((webview, shared, context))
     }
 
-    /// Position (DPI-aware), show, activate and focus the panel.
-    pub fn show_near(&self, anchor: Rect, side_pref: &str) {
+    /// Position (DPI-aware) at `size` DIP, show, activate and focus the panel.
+    pub fn show_near(&self, anchor: Rect, side_pref: &str, size: (i32, i32)) {
         if let Some(h) = &self.host {
-            h.show_near(anchor, side_pref);
+            h.show_near(anchor, side_pref, size);
         }
         self.reveal(true);
     }
 
     /// Show without activating at (x, y) on the primary display's scale — for smoke captures,
     /// typically off-screen (e.g. x = -10000).
-    pub fn show_inactive_at(&self, x: i32, y: i32) {
+    pub fn show_inactive_at(&self, x: i32, y: i32, size: (i32, i32)) {
         if let Some(h) = &self.host {
-            h.show_inactive_at(x, y);
+            h.show_inactive_at(x, y, size);
         }
         self.reveal(false);
     }

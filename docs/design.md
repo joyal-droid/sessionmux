@@ -98,6 +98,17 @@ on macOS). The macOS bubble draws its text with the system font at the same size
   An account at its plan limit shows a 14 px `#9A9DA6` clock face with `#101114` hands and the
   same ring at the bottom right, in place of the running dot. The **⋯** button carries only the
   requests that no shown avatar does.
+
+## Account card
+
+A click on a tray avatar opens that account's card: the panel's own window and page at
+320 × 400 DIP, beside the bubble. The header keeps the Sessionmux mark and name (see
+[attribution.md](attribution.md)) and shows a **Full panel** button in place of the tabs. Below
+it are the account's avatar and name, one status line (`--warn-text` while steps wait for
+approval, `--accent-text` while a session needs an answer, `--success-text` while its window is
+open, `--fg-muted` otherwise), up to five sessions with the waiting ones first, and one
+full-width button that opens or switches to the account's window. A second click on the same
+avatar closes the card; the **⋯** button turns it into the full panel.
 - Hovering an avatar scales it to 1.08. Dragging snaps to the nearest left or right screen edge
   with a 12 px margin.
 

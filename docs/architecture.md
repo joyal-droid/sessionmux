@@ -39,6 +39,9 @@ Sessionmux.exe --notify-hook / --approve-hook (started by Claude Code per hook e
 - **Panel lifecycle.** Created on first open, hidden on blur (unless pinned, at most 10 s) and on
   Esc, and **destroyed 30 s after hiding** so the WebView2 processes exit. Re-opening recreates it:
   the native window paints at once and the page follows in roughly 0.6 to 1 s while WebView2 starts.
+- **Account card.** A click on a tray avatar shows the same window and page at 320 × 400 DIP as
+  that account's card (`AppState::card`, the `show-card` page event); the **⋯** button, the
+  hotkey and the tray icon show it at the panel's size again. It follows the panel's lifecycle.
 - **Startup trim.** 2.5 s after start the working set is trimmed, so the idle footprint reflects
   what the bubble actually needs.
 

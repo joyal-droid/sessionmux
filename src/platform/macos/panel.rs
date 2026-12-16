@@ -145,21 +145,28 @@ fn to_cocoa(r: Rect, primary_h: f64) -> NSRect {
     )
 }
 
-/// Where the panel goes for `anchor` and `side` (see [`PanelHost::show_near`]); `cursor` is the
-/// mouse pointer and `work_area` gives the usable area of the display nearest to a rectangle.
-fn target_rect(anchor: Rect, side: &str, cursor: (i32, i32), work_area: impl Fn(&Rect) -> Rect) -> Rect {
+/// Where a window of `size` goes for `anchor` and `side` (see [`PanelHost::show_near`]); `cursor`
+/// is the mouse pointer and `work_area` gives the usable area of the display nearest to a rectangle.
+fn target_rect(
+    anchor: Rect,
+    side: &str,
+    size: (i32, i32),
+    cursor: (i32, i32),
+    work_area: impl Fn(&Rect) -> Rect,
+) -> Rect {
+    let (w, h) = size;
     if anchor.w > 0 && anchor.h > 0 {
         let area = work_area(&anchor);
         if anchor.y < area.y {
             // The menu bar item: centred below it.
             let pt = (anchor.x + anchor.w / 2, anchor.y + anchor.h);
-            return rect_near_point(pt, area, PANEL_W, PANEL_H, PANEL_GAP);
+            return rect_near_point(pt, area, w, h, PANEL_GAP);
         }
-        return rect_beside(anchor, area, side, PANEL_W, PANEL_H, PANEL_GAP);
+        return rect_beside(anchor, area, side, w, h, PANEL_GAP);
     }
     let pt = if anchor.x == 0 && anchor.y == 0 { cursor } else { (anchor.x, anchor.y) };
     let area = work_area(&Rect { x: pt.0, y: pt.1, w: 1, h: 1 });
-    rect_near_point(pt, area, PANEL_W, PANEL_H, PANEL_GAP)
+    rect_near_point(pt, area, w, h, PANEL_GAP)
 }
 
 /// The mouse pointer in top-left desktop points.
@@ -255,8 +262,8 @@ impl PanelWindow {
         self.window.setIgnoresMouseEvents(false);
     }
 
-    fn target(&self, anchor: Rect, side: &str) -> Rect {
-        target_rect(anchor, side, cursor(self.window.mtm()), <Os as Desktop>::work_area)
+    fn target(&self, anchor: Rect, side: &str, size: (i32, i32)) -> Rect {
+        target_rect(anchor, side, size, cursor(self.window.mtm()), <Os as Desktop>::work_area)
     }
 }
 
@@ -274,7 +281,7 @@ impl HasWindowHandle for PanelWindow {
 impl PanelHost for PanelWindow {
     const ENGINE: &'static str = "WKWebView";
 
-    fn create(ipc: Arc<dyn IpcHandler>, near: Option<(Rect, &str)>) -> Result<Self, String> {
+    fn create(ipc: Arc<dyn IpcHandler>, near: Option<(Rect, &str, (i32, i32))>) -> Result<Self, String> {
         let mtm =
             MainThreadMarker::new().ok_or_else(|| "the panel can only be created on the main thread".to_string())?;
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(f64::from(PANEL_W), f64::from(PANEL_H)));
@@ -310,8 +317,8 @@ impl PanelHost for PanelWindow {
         round_content(&window);
 
         let host = PanelWindow { window };
-        if let Some((anchor, side)) = near {
-            host.place(host.target(anchor, side));
+        if let Some((anchor, side, size)) = near {
+            host.place(host.target(anchor, side, size));
             host.window.orderFrontRegardless();
         }
         Ok(host)
@@ -326,13 +333,13 @@ impl PanelHost for PanelWindow {
         round_content(&self.window);
     }
 
-    fn show_near(&self, anchor: Rect, side: &str) {
-        self.place(self.target(anchor, side));
+    fn show_near(&self, anchor: Rect, side: &str, size: (i32, i32)) {
+        self.place(self.target(anchor, side, size));
         self.window.orderFrontRegardless();
     }
 
-    fn show_inactive_at(&self, x: i32, y: i32) {
-        self.place(Rect { x, y, w: PANEL_W, h: PANEL_H });
+    fn show_inactive_at(&self, x: i32, y: i32, size: (i32, i32)) {
+        self.place(Rect { x, y, w: size.0, h: size.1 });
         keep_drawing_off_screen(&self.window);
         self.window.orderFrontRegardless();
     }
@@ -377,6 +384,16 @@ mod tests {
         fn handle(&self, _req: IpcRequest) {}
     }
 
+    const FULL: (i32, i32) = (PANEL_W, PANEL_H);
+
+    #[test]
+    fn the_account_card_is_placed_at_its_own_size() {
+        let bubble = Rect { x: 1300, y: 600, w: 64, h: 64 };
+        let r = target_rect(bubble, "auto", (320, 400), (0, 0), area);
+        assert_eq!((r.x, r.w, r.h), (1300 - PANEL_GAP - 320, 320, 400));
+        assert!(r.y >= 25 && r.y + r.h <= 830);
+    }
+
     /// A 1440x900 display with a 25 pt menu bar and a 70 pt Dock, and a second one to its right.
     fn area(r: &Rect) -> Rect {
         if r.x >= 1440 {
@@ -398,32 +415,32 @@ mod tests {
     #[test]
     fn beside_the_floating_button() {
         let bubble = Rect { x: 1300, y: 600, w: 64, h: 64 };
-        let r = target_rect(bubble, "auto", (0, 0), area);
+        let r = target_rect(bubble, "auto", FULL, (0, 0), area);
         assert_eq!((r.x, r.w, r.h), (1300 - PANEL_GAP - PANEL_W, PANEL_W, PANEL_H));
         assert!(r.y >= 25 && r.y + r.h <= 830);
-        let r = target_rect(Rect { x: 40, y: 300, w: 64, h: 64 }, "auto", (0, 0), area);
+        let r = target_rect(Rect { x: 40, y: 300, w: 64, h: 64 }, "auto", FULL, (0, 0), area);
         assert_eq!(r.x, 40 + 64 + PANEL_GAP);
         // On the second display.
-        let r = target_rect(Rect { x: 1500, y: 300, w: 64, h: 64 }, "left", (0, 0), area);
+        let r = target_rect(Rect { x: 1500, y: 300, w: 64, h: 64 }, "left", FULL, (0, 0), area);
         assert_eq!(r.x, 1440);
     }
 
     #[test]
     fn below_the_menu_bar_item() {
         let item = Rect { x: 1100, y: 0, w: 24, h: 24 };
-        let r = target_rect(item, "auto", (0, 0), area);
+        let r = target_rect(item, "auto", FULL, (0, 0), area);
         assert_eq!(r.y, 24 + PANEL_GAP);
         assert_eq!(r.x, 1112 - PANEL_W / 2);
         // Near the right edge it stays on the display.
-        let r = target_rect(Rect { x: 1420, y: 0, w: 20, h: 24 }, "auto", (0, 0), area);
+        let r = target_rect(Rect { x: 1420, y: 0, w: 20, h: 24 }, "auto", FULL, (0, 0), area);
         assert_eq!(r.x + r.w, 1440);
     }
 
     #[test]
     fn at_a_point_or_the_pointer() {
-        let r = target_rect(Rect { x: 700, y: 800, w: 0, h: 0 }, "auto", (5, 5), area);
+        let r = target_rect(Rect { x: 700, y: 800, w: 0, h: 0 }, "auto", FULL, (5, 5), area);
         assert_eq!((r.x, r.y), (700 - PANEL_W / 2, 800 - PANEL_H - PANEL_GAP));
-        let r = target_rect(Rect::default(), "auto", (700, 30), area);
+        let r = target_rect(Rect::default(), "auto", FULL, (700, 30), area);
         assert_eq!((r.x, r.y), (700 - PANEL_W / 2, 30 + PANEL_GAP));
     }
 

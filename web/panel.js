@@ -384,6 +384,30 @@ function waitingLabel(kind) {
 }
 
 /**
+ * One line for an account's card saying what it needs from the user, most urgent first:
+ * `approvals` steps waiting for approval, the plan limit, `needsYou` sessions waiting for an
+ * answer, a missing sign-in, then whether its window is open.
+ */
+function accountSummary(a, approvals, needsYou) {
+  if (approvals > 0) return plural(approvals, 'step') + ' waiting for your approval';
+  const limit = limitText(a && a.limited);
+  if (limit) return limit;
+  if (needsYou > 0) return plural(needsYou, 'session') + (needsYou === 1 ? ' needs you' : ' need you');
+  if (a && a.running && a.signedIn === false) return 'Sign in needed';
+  return a && a.running ? 'Open' : 'Not running';
+}
+
+/** The sessions an account's card lists: not archived, the ones waiting for the user first. */
+function cardSessions(list, isWaiting, max) {
+  const open = (list || []).filter((s) => s && !s.isArchived);
+  const shown = open.map((s, i) => ({ s, i, w: isWaiting(s) ? 0 : 1 }))
+    .sort((x, y) => x.w - y.w || x.i - y.i)
+    .slice(0, max)
+    .map((x) => x.s);
+  return { shown, total: open.length };
+}
+
+/**
  * A folder shortened for a card: the whole path when it fits in `max` characters, else the root
  * and as many trailing folders as fit ("C:\…\work\app").
  */
@@ -585,6 +609,7 @@ function initPanel() {
     sessionsDirty: false,      // waiting state changed while a menu or dialog was open
     hooks: null,               // getHooksStatus()
     hooksBusy: false,          // installHooks / removeHooks in flight
+    peekId: null,              // the account whose card the window shows; null = the full panel
   };
 
   const accountById = (id) => state.accounts.find((a) => a.id === id) || null;
@@ -651,7 +676,8 @@ function initPanel() {
       b.tabIndex = on ? 0 : -1;
       if (on && focusTab) b.focus();
     }
-    for (const t of TABS) $('view-' + t).hidden = t !== name;
+    // While the window is an account card, the tabs stay out of sight.
+    for (const t of TABS) $('view-' + t).hidden = !!state.peekId || t !== name;
     if (name === 'sessions') {
       enterSessions();
       // Cards hidden until now arm again, so Allow is never live the moment they appear.
@@ -1103,6 +1129,7 @@ function initPanel() {
     renderSignInNotice();
     if (state.tab === 'sessions') renderChips();
     if (state.tab === 'settings') renderSettings();
+    if (state.peekId) renderPeek();
     scheduleDiscoveredRefresh();
   }
 
@@ -1979,6 +2006,7 @@ function initPanel() {
       renderSessions();
       renderChips();
     }
+    if (id === state.peekId) renderPeek();
   }
 
   function renderSessions() {
@@ -2541,6 +2569,7 @@ function initPanel() {
     if (snapshot === state.waitingJson) return;
     state.waitingJson = snapshot;
     refreshSessionRows();
+    renderPeek();
   }
 
   function refreshSessionRows() {
@@ -2566,6 +2595,150 @@ function initPanel() {
   async function pollWaiting() {
     setWaiting(await call('listWaiting'));
   }
+
+  /* ======================================================================
+   * Account card: the window opened small from a tray avatar
+   * ==================================================================== */
+
+  const peekView = $('view-peek');
+  const peekHead = $('peekHead');
+  const peekList = $('peekList');
+  const peekOpen = $('peekOpen');
+  const peekOpenLabel = $('peekOpenLabel');
+  const peekFull = $('peekFull');
+  const PEEK_MAX = 5;
+
+  /** App → page: show the card of account `id`, or the full panel for anything else. */
+  function setPeek(id) {
+    const next = typeof id === 'string' && id ? id : null;
+    closeMenu(false);
+    if (dialog) finishDialog(false);
+    state.peekId = next;
+    card.classList.toggle('card--peek', !!next);
+    peekFull.hidden = !next;
+    peekView.hidden = !next;
+    if (!next) {
+      showTab(state.tab);
+      return;
+    }
+    for (const t of TABS) $('view-' + t).hidden = true;
+    $('peekScroll').scrollTop = 0;
+    renderPeek();
+    loadSessions(next, { quiet: true });
+  }
+
+  function peekRow(acct, s) {
+    const title = s.title && String(s.title).trim() ? String(s.title) : 'Untitled session';
+    const leaf = cwdLeaf(s.cwd);
+    const waitKind = sessionWaitingKind(acct, s);
+    const waitText = waitingLabel(waitKind);
+    return h('li', {
+      class: 'sess',
+      attrs: { 'aria-label': title + (waitText ? ', ' + waitText.toLowerCase() : '') + (s.running ? ', running' : '') },
+    },
+    h('div', { class: 'sess__top' },
+      h('span', { class: 'sess__title', text: title, title }),
+      waitText ? h('span', {
+        class: 'badge ' + (waitKind === 'permission' ? 'badge--warn' : 'badge--accent'),
+        text: waitText,
+        title: waitKind === 'permission' ? 'Claude is waiting for your approval' : 'Claude is waiting for you',
+      }) : null,
+      s.running && !waitText ? h('span', { class: 'badge badge--success', text: 'running' }) : null),
+    h('div', { class: 'sess__meta' },
+      leaf ? h('span', { class: 'sess__cwd', title: s.cwd }, icon('folder'), h('span', { class: 'sess__cwd-text', text: leaf })) : null,
+      leaf ? h('span', { class: 'sep', text: '·', attrs: { 'aria-hidden': 'true' } }) : null,
+      h('time', {
+        class: 'sess__time',
+        dataset: { ts: String(s.lastActivityAt || s.createdAt || '') },
+        title: absoluteTime(s.lastActivityAt || s.createdAt),
+        text: relativeTime(s.lastActivityAt || s.createdAt) || '—',
+      })));
+  }
+
+  /** Leave the card for the full panel, on the Sessions tab of the card's account. */
+  function peekToSessions(id) {
+    state.sessionsAccountId = id;
+    state.tab = 'sessions';
+    call('showPanel');
+  }
+
+  function renderPeek() {
+    if (!state.peekId) return;
+    const a = accountById(state.peekId);
+    if (!a) {
+      // The account went away while its card was open.
+      if (state.accountsLoaded) call('hidePanel');
+      return;
+    }
+    const mine = (x) => !!x && x.accountId === a.id;
+    const approvals = state.approvals.filter(mine).length;
+    const needsYou = state.waiting.filter((w) => mine(w) && w.kind !== 'permission').length;
+    const tone = approvals ? 'warn' : a.limited ? '' : needsYou ? 'accent' : a.running && a.signedIn !== false ? 'running' : '';
+    const busy = state.busyAccounts.has(a.id);
+
+    peekHead.textContent = '';
+    peekHead.appendChild(avatarEl(a));
+    peekHead.appendChild(h('div', { class: 'peek__text' },
+      h('span', { class: 'peek__name', text: a.name, title: a.name }),
+      h('span', { class: 'peek__status' + (tone ? ' is-' + tone : ''), text: accountSummary(a, approvals, needsYou) })));
+    peekOpenLabel.textContent = busy ? 'Opening…' : a.running ? 'Switch to window' : 'Open ' + a.name;
+    peekOpen.classList.toggle('is-busy', busy);
+
+    const entry = state.sessions.get(a.id);
+    peekList.textContent = '';
+    peekList.setAttribute('aria-busy', !entry || (entry.loading && !entry.list) ? 'true' : 'false');
+    if (!entry || (entry.loading && !entry.list)) {
+      for (let i = 0; i < 3; i++) {
+        peekList.appendChild(h('li', { class: 'sess sess--skeleton', attrs: { 'aria-hidden': 'true' } },
+          h('span', { class: 'sk sk--line', style: { width: (60 - i * 7) + '%' } }),
+          h('span', { class: 'sk sk--line sk--short' })));
+      }
+      return;
+    }
+    if (entry.error && !entry.list) {
+      peekList.appendChild(h('li', null, emptyState('alert', "Couldn't load sessions", entry.error,
+        { label: 'Try again', onClick: () => { loadSessions(a.id, { quiet: true }); renderPeek(); } })));
+      return;
+    }
+    const { shown, total } = cardSessions(entry.list, (s) => !!sessionWaitingKind(a, s), PEEK_MAX);
+    if (total === 0) {
+      peekList.appendChild(h('li', null, !a.accountUuid
+        ? emptyState('user', a.name + " isn't signed in yet", 'Open its Claude window and sign in, then start a Code session.')
+        : emptyState('inbox', 'No Code sessions yet', 'Sessions you start in ' + a.name + "'s Code tab will show up here.")));
+      return;
+    }
+    for (const s of shown) peekList.appendChild(peekRow(a, s));
+    if (total > shown.length) {
+      peekList.appendChild(h('li', { class: 'peek__more' }, h('button', {
+        class: 'btn btn--ghost btn--sm', type: 'button', text: 'See all ' + total + ' sessions',
+        on: { click: () => peekToSessions(a.id) },
+      })));
+    }
+  }
+
+  peekFull.addEventListener('click', () => call('showPanel'));
+
+  // Open or switch to the card's account, then get out of the way.
+  peekOpen.addEventListener('click', async () => {
+    const id = state.peekId;
+    const a = id ? accountById(id) : null;
+    if (!a || state.busyAccounts.has(id)) return;
+    state.busyAccounts.add(id);
+    state.activeId = id;
+    renderPeek();
+    const res = await call('openAccount', id);
+    state.busyAccounts.delete(id);
+    state.accountsDirty = true;
+    renderAccounts();
+    renderPeek();
+    if (res && res.ok === false) {
+      openFailedToast(a.name, res);
+      return;
+    }
+    call('hidePanel');
+  });
+
+  subscribe('onShowCard', (id) => setPeek(id));
 
   /* ======================================================================
    * Settings tab
@@ -3046,6 +3219,7 @@ function initPanel() {
   // Ctrl+1/2/3 jump between tabs (⌘1/2/3 on macOS); Ctrl+F (⌘F) searches the sessions.
   document.addEventListener('keydown', (e) => {
     const mod = onMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey;
+    if (state.peekId) return; // an account card has no tabs and no search
     if (mod && !e.altKey && !e.shiftKey && /^[123]$/.test(e.key)) {
       e.preventDefault();
       showTab(TABS[Number(e.key) - 1], { focus: true });
@@ -3070,7 +3244,8 @@ function initPanel() {
     const now = Date.now();
     if (now - lastFocusRefresh < 2000) return;
     lastFocusRefresh = now;
-    if (state.tab === 'sessions' && state.sessionsAccountId) loadSessions(state.sessionsAccountId, { quiet: true });
+    if (state.peekId) loadSessions(state.peekId, { quiet: true });
+    else if (state.tab === 'sessions' && state.sessionsAccountId) loadSessions(state.sessionsAccountId, { quiet: true });
   });
 
   // The app may hide the panel on blur while a dialog/menu is up; drop overlays when hidden.

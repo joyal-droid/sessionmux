@@ -95,7 +95,7 @@ use crate::platform::{bubble::Bubble, tray::Tray};
 use crate::ui::bubble::{BubbleAccount, BubbleEvent, BubbleMode, BubbleState};
 use crate::ui::gesture::{self, Reason};
 use crate::ui::ipc::{IpcHandler, IpcRequest};
-use crate::ui::panel::Panel;
+use crate::ui::panel::{Panel, CARD_H, CARD_W, PANEL_H, PANEL_W};
 use crate::ui::tray::{TrayEvent, TrayMenu};
 use crate::util::{json as ujson, log, paths};
 use serde_json::{json, Value};
@@ -276,6 +276,10 @@ pub struct AppState {
     last_procs_log: String,
     last_bubble_state: Option<BubbleState>,
     last_blur_hide: Option<Instant>,
+    /// The account whose card the panel window shows (opened from its tray avatar), `None` for
+    /// the full panel. Kept while the window is hidden, so a click that blurred the card away
+    /// is known to belong to it.
+    card: Option<String>,
     panel_creating: bool,
     tray_dirty: bool,
     poll_wake: Option<mpsc::Sender<()>>,
@@ -624,6 +628,10 @@ fn dispatch(req: &IpcRequest) -> Option<Value> {
         }
         "hidePanel" => {
             hide_panel(false);
+            Ok(Some(ok()))
+        }
+        "showPanel" => {
+            show_panel();
             Ok(Some(ok()))
         }
         "quit" => {
@@ -1040,8 +1048,8 @@ fn request_poll(st: &mut AppState) {
 /// Where an open was asked for (named in the log).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OpenFrom {
+    /// The panel, or an account's card.
     Panel,
-    Bubble,
     Tray,
     /// Opened right after the account was added.
     Added,
@@ -1056,13 +1064,12 @@ impl OpenFrom {
     /// A click on an account here works like a taskbar button: when that account's window is
     /// the one in front, the click minimises it.
     fn toggles(self) -> bool {
-        matches!(self, OpenFrom::Panel | OpenFrom::Bubble | OpenFrom::Tray)
+        matches!(self, OpenFrom::Panel | OpenFrom::Tray)
     }
 
     fn as_str(self) -> &'static str {
         match self {
             OpenFrom::Panel => "panel",
-            OpenFrom::Bubble => "bubble",
             OpenFrom::Tray => "tray",
             OpenFrom::Added => "add",
             OpenFrom::Handover => "handover",
@@ -2460,11 +2467,7 @@ fn on_bubble_event(ev: BubbleEvent) {
     log::debug(&format!("bubble event: {ev:?}"));
     match ev {
         BubbleEvent::Click | BubbleEvent::RightClick | BubbleEvent::MoreClick => toggle_panel(),
-        BubbleEvent::AvatarClick(id) => {
-            if let Err(e) = open_account(0, &Value::String(id.clone()), true, OpenFrom::Bubble) {
-                log::warn(&format!("bubble open {id}: {e}"));
-            }
-        }
+        BubbleEvent::AvatarClick(id) => toggle_card(&id),
         BubbleEvent::DragEnd(x, y) => {
             with_state(|st| {
                 persist_bubble_position(st, x, y);
@@ -2597,11 +2600,15 @@ fn ensure_panel(show_early: bool) -> bool {
     }
     let ipc: Arc<dyn IpcHandler> = Arc::new(AppIpc);
     let t0 = Instant::now();
-    let near = if show_early { with_state(|st| (panel_anchor(st), st.settings.panel_side.clone())) } else { None };
+    let near = if show_early {
+        with_state(|st| (panel_anchor(st), st.settings.panel_side.clone(), panel_size(st)))
+    } else {
+        None
+    };
     // New page, new id counter: replies for the old one must not reach it (see tag_id).
     PANEL_GEN.fetch_add(1, Ordering::Relaxed);
     let res = match near.as_ref() {
-        Some((r, side)) => Panel::create_near(ipc, Some((*r, side.as_str()))),
+        Some((r, side, size)) => Panel::create_near(ipc, Some((*r, side.as_str(), *size))),
         None => Panel::create(ipc),
     };
     with_state(|st| {
@@ -2629,9 +2636,18 @@ fn panel_anchor(st: &AppState) -> Rect {
     }
 }
 
+/// The panel window's size in DIP: the account card's while one is shown, else the panel's.
+fn panel_size(st: &AppState) -> (i32, i32) {
+    if st.card.is_some() {
+        (CARD_W, CARD_H)
+    } else {
+        (PANEL_W, PANEL_H)
+    }
+}
+
 fn reposition_panel(st: &AppState) {
     if let Some(p) = st.panel.as_ref().filter(|p| p.is_visible()) {
-        p.show_near(panel_anchor(st), &st.settings.panel_side);
+        p.show_near(panel_anchor(st), &st.settings.panel_side, panel_size(st));
     }
 }
 
@@ -2647,18 +2663,82 @@ fn note_front(slot: &mut Option<u32>, pid: Option<u32>) {
 pub fn show_panel() {
     // Read before the panel takes the focus, so a click on an account knows what was in front.
     let front = if is_smoke() { None } else { <Os as Windows>::user_front_pid() };
-    with_state(|st| note_front(&mut st.last_front, front));
+    with_state(|st| {
+        note_front(&mut st.last_front, front);
+        st.card = None;
+    });
+    reveal_panel();
+}
+
+/// Show the panel window as the card of account `id` (a click on its tray avatar): its state,
+/// its sessions and what waits for the user, beside the bubble.
+fn show_card(id: &str) {
+    let front = if is_smoke() { None } else { <Os as Windows>::user_front_pid() };
+    let known = with_state(|st| {
+        if !st.last_accounts.iter().any(|a| a.id == id) {
+            return false;
+        }
+        note_front(&mut st.last_front, front);
+        st.card = Some(id.to_string());
+        true
+    });
+    if known == Some(true) {
+        reveal_panel();
+    }
+}
+
+/// Create the panel window on demand and show it at the size and in the mode `card` asks for.
+fn reveal_panel() {
     if !ensure_panel(true) {
         return;
     }
     with_state(|st| {
         kill_timer(TimerId::DestroyPanel);
+        // The page switches before the window is placed, so it does not show the other mode.
+        emit(st, "show-card", &st.card.as_ref().map_or(Value::Null, |id| json!(id)));
         let anchor = panel_anchor(st);
         if let Some(p) = st.panel.as_ref() {
-            p.show_near(anchor, &st.settings.panel_side);
+            p.show_near(anchor, &st.settings.panel_side, panel_size(st));
         }
         request_poll(st);
     });
+}
+
+/// What a click on the tray avatar of account `id` does with its card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CardClick {
+    Show,
+    Hide,
+    /// The click itself blurred this card away a moment ago: it stays closed.
+    Ignore,
+}
+
+fn card_click(card: Option<&str>, id: &str, visible: bool, recent_blur: bool) -> CardClick {
+    let same = card == Some(id);
+    if visible && same {
+        CardClick::Hide
+    } else if !visible && same && recent_blur {
+        CardClick::Ignore
+    } else {
+        CardClick::Show
+    }
+}
+
+/// Tray avatar click: open that account's card, or close it when it is the one shown.
+fn toggle_card(id: &str) {
+    let click = with_state(|st| {
+        card_click(
+            st.card.as_deref(),
+            id,
+            st.panel.as_ref().is_some_and(|p| p.is_visible()),
+            st.last_blur_hide.is_some_and(|t| t.elapsed() < BLUR_TOGGLE_GRACE),
+        )
+    });
+    match click {
+        Some(CardClick::Show) => show_card(id),
+        Some(CardClick::Hide) => hide_panel(false),
+        Some(CardClick::Ignore) | None => {}
+    }
 }
 
 /// Hide the panel; it is destroyed 30 s later (WebView2 processes go away).
@@ -2719,14 +2799,18 @@ fn pin_panel(pin: bool) {
 
 /// Hotkey / bubble click: show or hide the panel.
 pub fn toggle_panel() {
-    let (visible, recent_blur) = with_state(|st| {
+    let (visible, recent_blur, card) = with_state(|st| {
         (
             st.panel.as_ref().is_some_and(|p| p.is_visible()),
             st.last_blur_hide.is_some_and(|t| t.elapsed() < BLUR_TOGGLE_GRACE),
+            st.card.is_some(),
         )
     })
-    .unwrap_or((false, false));
-    if visible {
+    .unwrap_or((false, false, false));
+    if card {
+        // An account card is (or just was) in the window: this asks for the full panel.
+        show_panel();
+    } else if visible {
         hide_panel(false);
     } else if !recent_blur {
         // The click on the bubble/tray that toggles us also blurred (and hid) the panel a
@@ -3931,6 +4015,7 @@ pub fn init(hidden: bool) -> Result<(), String> {
         last_active_json: String::new(),
         last_bubble_state: None,
         last_blur_hide: None,
+        card: None,
         panel_creating: false,
         tray_dirty: false,
         poll_wake: None,
@@ -4114,10 +4199,21 @@ pub fn smoke_show_panel_offscreen() -> Result<(), String> {
     with_state(|st| {
         kill_timer(TimerId::DestroyPanel);
         if let Some(p) = st.panel.as_ref() {
-            p.show_inactive_at(-10_000, 100);
+            p.show_inactive_at(-10_000, 100, panel_size(st));
         }
     });
     Ok(())
+}
+
+/// Turn the off-screen panel window into the card of account `id`, or back into the panel.
+pub fn smoke_show_card(id: Option<&str>) {
+    with_state(|st| {
+        st.card = id.map(str::to_string);
+        emit(st, "show-card", &id.map_or(Value::Null, |id| json!(id)));
+        if let Some(p) = st.panel.as_ref() {
+            p.show_inactive_at(-10_000, 100, panel_size(st));
+        }
+    });
 }
 
 pub fn smoke_panel_ready() -> bool {
@@ -4907,8 +5003,8 @@ mod tests {
     fn open_log_lines() {
         assert_eq!(open_log_line("a1", OpenFrom::Panel, ""), "open a1 via panel: ok");
         assert_eq!(
-            open_log_line("a1", OpenFrom::Bubble, "failed: focus-no-window pid=7 window=false"),
-            "open a1 via bubble: failed: focus-no-window pid=7 window=false"
+            open_log_line("a1", OpenFrom::Panel, "failed: focus-no-window pid=7 window=false"),
+            "open a1 via panel: failed: focus-no-window pid=7 window=false"
         );
         assert_eq!(open_log_line("a1", OpenFrom::Tray, "launched"), "open a1 via tray: launched");
         assert_eq!(OpenFrom::Added.as_str(), "add");
@@ -4932,7 +5028,23 @@ mod tests {
     #[test]
     fn only_clicks_on_an_account_toggle() {
         assert!(OpenFrom::Panel.toggles());
-        assert!(OpenFrom::Bubble.toggles());
+        assert!(OpenFrom::Tray.toggles());
+    }
+
+    #[test]
+    fn avatar_clicks_open_and_close_the_card() {
+        // Nothing shown, or the full panel: the click opens the card.
+        assert_eq!(card_click(None, "a", false, false), CardClick::Show);
+        assert_eq!(card_click(None, "a", true, false), CardClick::Show);
+        // Its own card is shown: the click closes it.
+        assert_eq!(card_click(Some("a"), "a", true, false), CardClick::Hide);
+        // The click blurred its card away a moment ago: it stays closed.
+        assert_eq!(card_click(Some("a"), "a", false, true), CardClick::Ignore);
+        // Later, the same avatar opens it again.
+        assert_eq!(card_click(Some("a"), "a", false, false), CardClick::Show);
+        // Another account's avatar always switches the card.
+        assert_eq!(card_click(Some("a"), "b", true, false), CardClick::Show);
+        assert_eq!(card_click(Some("a"), "b", false, true), CardClick::Show);
         assert!(OpenFrom::Tray.toggles());
         assert!(!OpenFrom::Added.toggles());
         assert!(!OpenFrom::Handover.toggles());

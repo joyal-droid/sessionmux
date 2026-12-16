@@ -12,6 +12,10 @@ All notable changes to this project are documented in this file. The format foll
   waiting for your approval in that account, and a small clock when the account has reached its
   plan limit (in place of the red dot). The **⋯** button's number now counts only the requests
   that belong to no avatar in the tray.
+- A click on an account in the mini tray opens that account's card beside the floating button
+  instead of switching to its window at once: its name, what it needs from you, its latest
+  sessions and a button that opens or switches to its window. Click the same account again to
+  close the card, or **Full panel** (or **⋯**) for everything else.
 
 ## [1.1.0-preview.3] - 2026-10-29
 
