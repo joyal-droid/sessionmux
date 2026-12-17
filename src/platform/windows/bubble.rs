@@ -1012,6 +1012,8 @@ mod tests {
             active,
             needs_sign_in: false,
             limited: false,
+            limit_left: None,
+            back: false,
             waiting: 0,
         }
     }
@@ -1113,6 +1115,40 @@ mod tests {
                     }),
                     accounts: fake(1),
                     waiting: 3,
+                },
+                Visual::default(),
+            ),
+            (
+                "x3-tray-3-countdown".into(),
+                BubbleState {
+                    mode: BubbleMode::Tray,
+                    active: None,
+                    accounts: {
+                        let mut a = fake(3);
+                        a[0].limited = true;
+                        a[0].limit_left = Some("45m".into());
+                        a[0].waiting = 2;
+                        a[1].limited = true;
+                        a[1].limit_left = Some("6d".into());
+                        a[2].back = true;
+                        a
+                    },
+                    waiting: 2,
+                },
+                Visual::default(),
+            ),
+            (
+                "x3-icon-countdown".into(),
+                BubbleState {
+                    mode: BubbleMode::Icon,
+                    active: Some({
+                        let mut a = fake(1)[0].clone();
+                        a.limited = true;
+                        a.limit_left = Some("47h".into());
+                        a
+                    }),
+                    accounts: fake(1),
+                    waiting: 0,
                 },
                 Visual::default(),
             ),

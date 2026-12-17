@@ -23,6 +23,11 @@ All notable changes to this project are documented in this file. The format foll
 - The round floating button uses the same badges as the mini tray: an amber number for the steps
   waiting for your approval in all accounts (it was violet), and the clock in place of the red
   dot when the account it shows has reached its plan limit.
+- An account at its plan limit now says which limit it hit and counts down to when it is back:
+  "45m", "2h" or "6d" on its avatar, and "5-hour limit · back in 2h 10m (4:10 pm)" in the panel
+  and its card. The time is the one Claude Code records with the limit, exact to the second. When
+  the limit resets, the avatar shows a green tick and the account reads "Ready again" for 30
+  minutes or until you open it.
 
 ## [1.1.0-preview.3] - 2026-10-29
 

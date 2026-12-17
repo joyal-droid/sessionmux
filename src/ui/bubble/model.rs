@@ -302,7 +302,9 @@ fn icon(sc: &mut Scene, st: &BubbleState, v: Visual) {
             sc.ring(c, c, r - 3.0 * s, 1.0 * s, rgba(BLACK, 0.18));
             label(sc, &initials_of(a), 15.0 * s, c, c);
             if a.limited {
-                limit_badge(sc, c + 19.0 * s, c + 19.0 * s, s);
+                limited_badge(sc, a, c + 19.0 * s, c + 19.0 * s, s);
+            } else if a.back {
+                back_badge(sc, c + 19.0 * s, c + 19.0 * s, s);
             } else if a.running {
                 let d = c + 19.5 * s;
                 sc.circle(d, d, 7.0 * s, rgba(BG_SOLID, 1.0));
@@ -330,6 +332,37 @@ fn limit_badge(sc: &mut Scene, cx: f32, cy: f32, s: f32) {
     let (hw, hand) = (0.7 * s, rgba(BG_SOLID, 1.0));
     sc.rrect(cx - hw, cy - 4.0 * s, cx + hw, cy + hw, hw, hand);
     sc.rrect(cx - hw, cy - hw, cx + 3.2 * s, cy + hw, hw, hand);
+}
+
+/// The badge of a limited account centred on (cx, cy): the time left on a muted pill when the
+/// reset time is known, else the clock.
+fn limited_badge(sc: &mut Scene, a: &BubbleAccount, cx: f32, cy: f32, s: f32) {
+    let Some(left) = a.limit_left.as_deref().filter(|t| !t.is_empty()) else {
+        limit_badge(sc, cx, cy, s);
+        return;
+    };
+    let r = 7.0 * s;
+    let half = (left.chars().count().saturating_sub(1)) as f32 * 2.6 * s + 1.5 * s;
+    // Kept inside the avatar's right edge: the pill grows to the left.
+    let cx = cx - half + 1.5 * s;
+    sc.rrect(
+        cx - r - half - 2.0 * s,
+        cy - r - 2.0 * s,
+        cx + r + half + 2.0 * s,
+        cy + r + 2.0 * s,
+        r + 2.0 * s,
+        rgba(BG_SOLID, 1.0),
+    );
+    sc.rrect(cx - r - half, cy - r, cx + r + half, cy + r, r, rgba(FG_MUTED, 1.0));
+    sc.text(left, 9.0 * s, cx, cy, rgba(BG_SOLID, 1.0), None);
+}
+
+/// "Usable again" badge centred on (cx, cy): a tick on `--success` green, ringed in the bubble
+/// colour.
+fn back_badge(sc: &mut Scene, cx: f32, cy: f32, s: f32) {
+    sc.circle(cx, cy, 9.0 * s, rgba(BG_SOLID, 1.0));
+    sc.circle(cx, cy, 7.0 * s, rgba(SUCCESS, 1.0));
+    sc.text("\u{2713}", 10.0 * s, cx, cy, rgba(BG_SOLID, 1.0), None);
 }
 
 /// Waiting-count badge (`9+` above nine) centred on (cx, cy): dark on `--warn` amber, ringed in
@@ -397,14 +430,16 @@ fn tray(sc: &mut Scene, st: &BubbleState, v: Visual) {
         }
         label(sc, &initials_of(a), 12.0 * s, cx, cy);
         if a.limited {
-            limit_badge(sc, cx + 14.0 * s, cy + 14.0 * s, s);
+            limited_badge(sc, a, cx + 13.0 * s, cy + 13.0 * s, s);
+        } else if a.back {
+            back_badge(sc, cx + 13.0 * s, cy + 13.0 * s, s);
         } else if a.running {
             let (dx, dy) = (cx + 15.0 * s, cy + 15.0 * s);
             sc.circle(dx, dy, 6.0 * s, rgba(BG_SOLID, 1.0));
             sc.circle(dx, dy, 4.0 * s, rgba(status_color(a), 1.0));
         }
         if a.waiting > 0 {
-            count_badge(sc, a.waiting, cx + 14.0 * s, cy - 14.0 * s, 0.875 * s);
+            count_badge(sc, a.waiting, cx + 13.0 * s, cy - 13.0 * s, 0.875 * s);
         }
     }
     // "⋯" button: 32 px round glass.
@@ -444,6 +479,8 @@ mod tests {
             active,
             needs_sign_in: false,
             limited: false,
+            limit_left: None,
+            back: false,
             waiting: 0,
         }
     }

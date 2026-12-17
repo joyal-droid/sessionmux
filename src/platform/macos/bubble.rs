@@ -609,8 +609,9 @@ impl BubbleView {
         let Some(inner) = self.ivars().inner.borrow().upgrade() else { return };
         if let Some(ev) = f(&inner) {
             if matches!(ev, BubbleEvent::AvatarClick(_)) {
-                // Still inside the click: Sessionmux becomes the active app, so it can pass the
-                // activation on to the account's Claude.
+                // Still inside the click: Sessionmux becomes the active app, so the account's
+                // card it opens can take the keyboard and later pass the activation on to the
+                // account's Claude.
                 super::claude::take_activation(self.mtm());
             }
             (inner.on_event)(ev);
@@ -984,6 +985,8 @@ mod tests {
             active,
             needs_sign_in: false,
             limited: false,
+            limit_left: None,
+            back: false,
             waiting: 0,
         }
     }

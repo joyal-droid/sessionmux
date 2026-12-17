@@ -64,7 +64,7 @@
 
 use crate::brand;
 use crate::core::claude_app::Proc;
-use crate::core::limits::Limited;
+use crate::core::limits::{LimitReset, Limited};
 use crate::util::{json, log, paths};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -204,6 +204,9 @@ pub struct Account {
     /// The account hit its plan limit (filled in by the app; never stored).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limited: Option<Limited>,
+    /// Its plan limit reset a moment ago (filled in by the app; never stored).
+    #[serde(rename = "limitReset", skip_serializing_if = "Option::is_none")]
+    pub limit_reset: Option<LimitReset>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -983,6 +986,7 @@ impl AccountsStore {
             account_uuid,
             same_sign_in_as: None,
             limited: None,
+            limit_reset: None,
         }
     }
 

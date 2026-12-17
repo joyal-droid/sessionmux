@@ -80,7 +80,7 @@ use crate::brand;
 use crate::core::accounts::{Account, AccountsStore, ApiError, Discovered, Point, Settings};
 use crate::core::claude_app::{self, Located, Proc};
 use crate::core::hooks;
-use crate::core::limits::{self, LimitHit, LimitKind, LimitSource, Limited};
+use crate::core::limits::{self, LimitHit, LimitKind, LimitReset, LimitSource, Limited};
 use crate::core::pipe::{self, Decision, Request, Responder, Server};
 use crate::core::relay::{self, Relay};
 use crate::core::sessions::{
@@ -312,6 +312,9 @@ pub struct AppState {
     waiting: HashMap<(String, String), Waiting>,
     /// Accounts that hit their plan limit, by account id.
     limited: HashMap<String, Limited>,
+    /// Accounts whose limit reset a moment ago, shown as usable again for
+    /// [`limits::RESET_SHOWN_SECS`] or until the account is opened.
+    limit_resets: HashMap<String, LimitReset>,
     /// The hook helpers' pipe (not in smoke mode).
     pipe: Option<Server>,
     /// Code sessions of the running accounts by CLI session id, rebuilt on every poll.
@@ -571,6 +574,8 @@ fn dispatch(req: &IpcRequest) -> Option<Value> {
             );
         }
         "openAccount" => open_account(id, &a0, true, OpenFrom::Panel).map(|_| None),
+        // The account card's button: it always brings the window forward, never minimises it.
+        "showAccount" => open_account(id, &a0, true, OpenFrom::Card).map(|_| None),
         "openAll" => open_all(id).map(|_| None),
         "closeAccount" => close_account(id, &a0).map(|_| None),
         "addAccount" => state_call(|st| add_account(st, &a0)).map(Some),
@@ -632,6 +637,10 @@ fn dispatch(req: &IpcRequest) -> Option<Value> {
         }
         "showPanel" => {
             show_panel();
+            Ok(Some(ok()))
+        }
+        "hideCard" => {
+            hide_card(a0.as_str().unwrap_or_default());
             Ok(Some(ok()))
         }
         "quit" => {
@@ -806,6 +815,7 @@ fn fresh_accounts(st: &AppState) -> Vec<Account> {
     let mut list = st.store.list_accounts(&st.procs, main_data_dir(st).as_deref());
     for a in &mut list {
         a.limited = st.limited.get(&a.id).cloned();
+        a.limit_reset = st.limit_resets.get(&a.id).cloned();
     }
     list
 }
@@ -1048,8 +1058,9 @@ fn request_poll(st: &mut AppState) {
 /// Where an open was asked for (named in the log).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum OpenFrom {
-    /// The panel, or an account's card.
     Panel,
+    /// The button on an account's card.
+    Card,
     Tray,
     /// Opened right after the account was added.
     Added,
@@ -1070,6 +1081,7 @@ impl OpenFrom {
     fn as_str(self) -> &'static str {
         match self {
             OpenFrom::Panel => "panel",
+            OpenFrom::Card => "card",
             OpenFrom::Tray => "tray",
             OpenFrom::Added => "add",
             OpenFrom::Handover => "handover",
@@ -1082,6 +1094,8 @@ impl OpenFrom {
 fn open_account(id: u64, acc_id: &Value, focus: bool, from: OpenFrom) -> UResult<()> {
     let (plan, located, wake, running) = state_call_raw(|st| {
         let acc = find_account(st, acc_id)?;
+        // Opened: the user has seen that it is usable again.
+        st.limit_resets.remove(&acc.id);
         st.last_opened = Some(acc.id.clone());
         set_active(st, Some(&acc.id));
         let mut plan = prepare_open(st, &acc)?;
@@ -2246,6 +2260,8 @@ fn on_poll(procs: Vec<Proc>, fg: Option<u32>, front: Option<u32>, located: Optio
         }
         expire_session_state(st, relay::now_secs());
         refresh(st);
+        // The time left on a limited account's badge moves on without anything else changing.
+        sync_bubble(st);
         log_procs_if_changed(st);
         start_index(st);
     });
@@ -2400,6 +2416,8 @@ fn bubble_state(st: &AppState) -> BubbleState {
         active: Some(&a.id) == st.last_active.as_ref(),
         needs_sign_in: a.running && !a.signed_in,
         limited: a.limited.is_some(),
+        limit_left: a.limited.as_ref().and_then(|l| l.until).map(|until| limits::left_label(until, relay::now_secs())),
+        back: a.limit_reset.is_some(),
         waiting: st.approvals.iter().filter(|p| p.account_id == a.id).count(),
     };
     BubbleState {
@@ -2564,6 +2582,8 @@ fn emit(st: &AppState, event: &str, payload: &Value) {
 fn resend_state(st: &mut AppState) {
     let s = panel_settings(st);
     st.last_settings_json = s.to_string();
+    // A page that reloaded while it was an account's card is that card again.
+    emit(st, "show-card", &st.card.as_ref().map_or(Value::Null, |id| json!(id)));
     emit(st, "settings", &s);
     if !st.last_accounts.is_empty() {
         emit(st, "accounts-changed", &serde_json::to_value(&st.last_accounts).unwrap_or(json!([])));
@@ -2698,9 +2718,24 @@ fn reveal_panel() {
         emit(st, "show-card", &st.card.as_ref().map_or(Value::Null, |id| json!(id)));
         let anchor = panel_anchor(st);
         if let Some(p) = st.panel.as_ref() {
-            p.show_near(anchor, &st.settings.panel_side, panel_size(st));
+            if is_smoke() {
+                // The self-check never puts a window on the user's screen or takes the focus.
+                p.show_inactive_at(-10_000, 100, panel_size(st));
+            } else {
+                p.show_near(anchor, &st.settings.panel_side, panel_size(st));
+            }
         }
         request_poll(st);
+    });
+}
+
+/// The page is done with the card of account `id`: hide it, unless the window has become
+/// something else since (another card, or the full panel the user just asked for).
+fn hide_card(id: &str) {
+    with_state(|st| {
+        if st.card.as_deref() == Some(id) {
+            hide_panel_in(st, false);
+        }
     });
 }
 
@@ -3115,18 +3150,24 @@ fn limit_words(l: &Limited) -> (&'static str, &'static str) {
 fn note_limit(st: &mut AppState, account_id: &str, hit: LimitHit, session: Option<String>) {
     let now = relay::now_secs();
     let next = Limited::from_hit(&hit, now);
-    if !st.limited.contains_key(account_id) {
-        let (kind, source) = limit_words(&next);
-        log::info(&format!("limits: {account_id} hit its {kind} limit ({source})"));
-    }
+    let next = match st.limited.remove(account_id) {
+        Some(known) => known.merged(next),
+        None => {
+            let (kind, source) = limit_words(&next);
+            log::info(&format!("limits: {account_id} hit its {kind} limit ({source})"));
+            next
+        }
+    };
+    st.limit_resets.remove(account_id);
     st.limited.insert(account_id.to_string(), next);
     refresh(st);
     maybe_auto_handover(st, account_id, session);
 }
 
 fn clear_limit(st: &mut AppState, account_id: &str, why: &str) {
-    if st.limited.remove(account_id).is_some() {
+    if let Some(was) = st.limited.remove(account_id) {
         log::info(&format!("limits: {account_id} is no longer limited ({why})"));
+        st.limit_resets.insert(account_id.to_string(), LimitReset { kind: was.kind, at: relay::now_secs() });
         refresh(st);
     }
 }
@@ -3223,6 +3264,7 @@ fn expire_session_state(st: &mut AppState, now: u64) {
     for id in reset {
         clear_limit(st, &id, "the limit reset");
     }
+    st.limit_resets.retain(|_, r| now < r.at + limits::RESET_SHOWN_SECS);
     if approvals_left {
         approvals_changed(st);
         retry_auto_handover(st);
@@ -4033,6 +4075,7 @@ pub fn init(hidden: bool) -> Result<(), String> {
         approvals: Vec::new(),
         waiting: HashMap::new(),
         limited: HashMap::new(),
+        limit_resets: HashMap::new(),
         pipe: None,
         index: HashMap::new(),
         index_busy: false,
@@ -4205,6 +4248,21 @@ pub fn smoke_show_panel_offscreen() -> Result<(), String> {
     Ok(())
 }
 
+/// A click on the tray avatar of account `id`, as the bubble reports it.
+pub fn smoke_avatar_click(id: &str) {
+    on_bubble_event(BubbleEvent::AvatarClick(id.to_string()));
+}
+
+/// Whether the panel window is shown, and the account whose card it is (or was last).
+pub fn smoke_panel_state() -> (bool, Option<String>) {
+    with_state(|st| (st.panel.as_ref().is_some_and(|p| p.is_visible()), st.card.clone())).unwrap_or((false, None))
+}
+
+/// The accounts the mini tray shows, in its order.
+pub fn smoke_tray_ids() -> Vec<String> {
+    with_state(|st| st.last_accounts.iter().take(TRAY_MAX_ACCOUNTS).map(|a| a.id.clone()).collect()).unwrap_or_default()
+}
+
 /// Turn the off-screen panel window into the card of account `id`, or back into the panel.
 pub fn smoke_show_card(id: Option<&str>) {
     with_state(|st| {
@@ -4291,10 +4349,9 @@ pub fn smoke_seed_feature_fixture(sessions: &[SmokeSession], limited_account: &s
                 .insert((acc.to_string(), sid.to_string()), Waiting { kind: WaitingKind::Permission, since: now - 40 });
         }
         if let Some(hit) = limits::classify("You've hit your session limit · resets 3:45pm") {
-            st.limited.insert(
-                limited_account.to_string(),
-                Limited::from_hit(&LimitHit { source: LimitSource::Transcript, ..hit }, now),
-            );
+            // Back in 2 h 10 min, as Claude Code records it with the limit.
+            let hit = LimitHit { source: LimitSource::Transcript, until: Some(now + 2 * 3600 + 600), ..hit };
+            st.limited.insert(limited_account.to_string(), Limited::from_hit(&hit, now));
         }
         refresh(st);
         approvals_changed(st);
@@ -4369,6 +4426,12 @@ pub fn check_running(id: &str) -> bool {
 #[cfg(target_os = "macos")]
 pub fn check_show_accounts() {
     show_tab("accounts");
+}
+
+/// Show the card of account `id`, as a click on its tray avatar does.
+#[cfg(target_os = "macos")]
+pub fn check_show_card(id: &str) {
+    show_card(id);
 }
 
 /// Hide the panel, if shown.
@@ -5029,6 +5092,11 @@ mod tests {
     fn only_clicks_on_an_account_toggle() {
         assert!(OpenFrom::Panel.toggles());
         assert!(OpenFrom::Tray.toggles());
+        // The card's button only ever brings the window forward.
+        assert!(!OpenFrom::Card.toggles());
+        assert_eq!(OpenFrom::Card.as_str(), "card");
+        assert!(!OpenFrom::Added.toggles());
+        assert!(!OpenFrom::Handover.toggles());
     }
 
     #[test]
@@ -5045,9 +5113,6 @@ mod tests {
         // Another account's avatar always switches the card.
         assert_eq!(card_click(Some("a"), "b", true, false), CardClick::Show);
         assert_eq!(card_click(Some("a"), "b", false, true), CardClick::Show);
-        assert!(OpenFrom::Tray.toggles());
-        assert!(!OpenFrom::Added.toggles());
-        assert!(!OpenFrom::Handover.toggles());
     }
 
     #[test]
@@ -5101,6 +5166,7 @@ mod tests {
             code_ready: false,
             same_sign_in_as: None,
             limited: None,
+            limit_reset: None,
         };
         assert_eq!(
             procs_summary(&procs, &[acc("main", Some(10)), acc("other", None)]),

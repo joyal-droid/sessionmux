@@ -180,6 +180,9 @@
     hidePanel: method('hidePanel'),
     // leave an account card for the full panel
     showPanel: method('showPanel'),
+    // the card's own button and its way out: open without ever minimising; hide only that card
+    showAccount: method('showAccount'),
+    hideCard: method('hideCard'),
     pinPanel: function (pinned) { return invoke('pinPanel', [!!pinned]); },
     quit: method('quit'),
     openExternal: method('openExternal'),

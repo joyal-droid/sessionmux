@@ -99,7 +99,10 @@ on macOS). The macOS bubble draws its text with the system font at the same size
 - **Tray badges.** An avatar with requests waiting for approval carries their count at its top
   right: a 14 px `#FBBF24` pill with `#412402` text (`9+` above nine) and a 2 px `#101114` ring.
   An account at its plan limit shows a 14 px `#9A9DA6` clock face with `#101114` hands and the
-  same ring at the bottom right, in place of the running dot. The **⋯** button carries only the
+  same ring at the bottom right, in place of the running dot. When the reset time is known the
+  clock gives way to the time left ("45m", "2h", "6d") in 9 px `#101114` on a `#9A9DA6` pill
+  that grows to the left. For 30 minutes after the limit reset (or until the account is opened)
+  a `#34D399` badge with a `#101114` tick takes that place. The **⋯** button carries only the
   requests that no shown avatar does.
 
 ## Account card

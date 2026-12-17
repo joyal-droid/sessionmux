@@ -339,17 +339,64 @@ function clockTime(t) {
   }
 }
 
+/** The limit an account hit, in the user's words. */
+function limitName(kind) {
+  if (kind === 'session') return '5-hour limit';
+  if (kind === 'weekly') return 'Weekly limit';
+  if (kind === 'model') return 'Model limit';
+  return 'Limit';
+}
+
+/** The time from `now` (ms) to a unix time: "45m", "2h 10m", "3d 4h"; '' when unusable or past. */
+function timeLeft(t, now) {
+  const ms = unixMs(t);
+  if (!Number.isFinite(ms) || ms <= now) return '';
+  const mins = Math.max(1, Math.ceil((ms - now) / 60000));
+  if (mins < 60) return mins + 'm';
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return hours + 'h' + (mins % 60 ? ' ' + (mins % 60) + 'm' : '');
+  return Math.floor(hours / 24) + 'd' + (hours % 24 ? ' ' + (hours % 24) + 'h' : '');
+}
+
+/** A unix time as the user would say it from `now` (ms): "4:10 pm" today, else "Mon 9:30 am". */
+function dayTime(t, now) {
+  const ms = unixMs(t);
+  const at = clockTime(t);
+  if (!at) return '';
+  const d = new Date(ms);
+  if (d.toDateString() === new Date(now).toDateString()) return at;
+  let day = '';
+  try { day = d.toLocaleDateString([], { weekday: 'short' }); } catch (_) { /* the time alone */ }
+  return day ? day + ' ' + at : at;
+}
+
 /**
- * Badge text for an account's `limited` state: "Limited · resets 5:20pm (Asia/Singapore)" when the
- * message named the reset, "Limited until 15:45" when only the time is known, else "Limited".
- * '' when the account is not limited.
+ * Text for an account's `limited` state. With the reset time known: "5-hour limit · back in
+ * 2h 10m", and in the long form also when, "(4:10 pm)" or "(Mon 9:30 am)". Otherwise the reset as
+ * the message named it, "Weekly limit · resets 5:20pm (Asia/Singapore)", or just "5-hour limit
+ * hit". '' when the account is not limited.
  */
-function limitText(limited) {
+function limitText(limited, opts) {
   if (!limited || typeof limited !== 'object') return '';
+  const now = (opts && opts.now) || Date.now();
+  const name = limitName(limited.kind);
+  const left = timeLeft(limited.until, now);
+  if (left) {
+    const at = opts && opts.long ? dayTime(limited.until, now) : '';
+    return name + ' · back in ' + left + (at ? ' (' + at + ')' : '');
+  }
   const reset = typeof limited.resetText === 'string' ? limited.resetText.trim() : '';
-  if (reset) return 'Limited · ' + (/^resets?\b/i.test(reset) ? reset : 'resets ' + reset);
-  const at = clockTime(limited.until);
-  return at ? 'Limited until ' + at : 'Limited';
+  if (reset && !Number.isFinite(unixMs(limited.until))) {
+    return name + ' · ' + (/^resets?\b/i.test(reset) ? reset : 'resets ' + reset);
+  }
+  return name + ' hit';
+}
+
+/** Text for an account whose limit reset a moment ago: "5-hour limit reset at 4:10 pm". */
+function limitResetText(reset) {
+  if (!reset || typeof reset !== 'object') return '';
+  const at = clockTime(reset.at);
+  return limitName(reset.kind) + ' reset' + (at ? ' at ' + at : '');
 }
 
 /** An account that can take a session: signed in and has opened the Code tab. */
@@ -390,10 +437,12 @@ function waitingLabel(kind) {
  */
 function accountSummary(a, approvals, needsYou) {
   if (approvals > 0) return plural(approvals, 'step') + ' waiting for your approval';
-  const limit = limitText(a && a.limited);
+  const limit = limitText(a && a.limited, { long: true });
   if (limit) return limit;
   if (needsYou > 0) return plural(needsYou, 'session') + (needsYou === 1 ? ' needs you' : ' need you');
   if (a && a.running && a.signedIn === false) return 'Sign in needed';
+  const back = limitResetText(a && a.limitReset);
+  if (back) return back + ' · ready again';
   return a && a.running ? 'Open' : 'Not running';
 }
 
@@ -468,6 +517,8 @@ if (typeof module === 'object' && module && module.exports) {
     unixMs,
     clockTime,
     limitText,
+    limitResetText,
+    timeLeft,
     handoverTarget,
     earliestReset,
     waitingLabel,
@@ -665,6 +716,12 @@ function initPanel() {
 
   function showTab(name, opts) {
     if (!TABS.includes(name)) return;
+    if (state.peekId) {
+      // An account card has no tabs: asking for one means the full panel, on that tab.
+      state.tab = name;
+      call('showPanel');
+      return;
+    }
     const focusTab = opts && opts.focus;
     closeMenu(false);
     const entering = state.tab !== name;
@@ -676,8 +733,7 @@ function initPanel() {
       b.tabIndex = on ? 0 : -1;
       if (on && focusTab) b.focus();
     }
-    // While the window is an account card, the tabs stay out of sight.
-    for (const t of TABS) $('view-' + t).hidden = !!state.peekId || t !== name;
+    for (const t of TABS) $('view-' + t).hidden = t !== name;
     if (name === 'sessions') {
       enterSessions();
       // Cards hidden until now arm again, so Allow is never live the moment they appear.
@@ -1213,9 +1269,16 @@ function initPanel() {
       ? h('span', {
         class: 'badge badge--warn acct__limited',
         text: limited,
-        title: a.name + ' hit its plan limit. Hand its sessions over from the Sessions tab.',
+        title: a.name + ' hit its plan limit. ' + limitText(a.limited, { long: true }) +
+          '. Hand its sessions over from the Sessions tab.',
       })
-      : null;
+      : a.limitReset
+        ? h('span', {
+          class: 'badge badge--success acct__limited',
+          text: 'Ready again',
+          title: limitResetText(a.limitReset) + '. ' + a.name + ' can be used again.',
+        })
+        : null;
     const countBadge = h('span', {
       class: 'badge--count acct__count',
       text: String(sessionCount),
@@ -2574,12 +2637,7 @@ function initPanel() {
       if (!fresh.length) return;
     }
     const a = fresh[0];
-    const toSessions = () => {
-      if (!state.peekId) { showTab('sessions'); return; }
-      state.tab = 'sessions';
-      call('showPanel');
-    };
-    const show = state.tab === 'sessions' && !state.peekId ? null : { label: 'Show', onClick: toSessions };
+    const show = state.tab === 'sessions' && !state.peekId ? null : { label: 'Show', onClick: () => showTab('sessions') };
     if (fresh.length === 1) {
       toast('warn', 'Waiting for your approval', (a.accountName || 'Claude') + ' · ' + String(a.toolName || 'a tool') + ' in ' + approvalTitle(a), 8000, show);
     } else {
@@ -2639,6 +2697,8 @@ function initPanel() {
   /** App → page: show the card of account `id`, or the full panel for anything else. */
   function setPeek(id) {
     const next = typeof id === 'string' && id ? id : null;
+    // The full panel shown again as the full panel: nothing to switch.
+    if (!next && !state.peekId) return;
     closeMenu(false);
     if (dialog) finishDialog(false);
     state.peekId = next;
@@ -2656,7 +2716,10 @@ function initPanel() {
     for (const t of TABS) $('view-' + t).hidden = true;
     $('peekScroll').scrollTop = 0;
     renderPeek();
-    loadSessions(next, { quiet: true });
+    // Keys go to the card, not to a tab that is no longer shown.
+    if (!peekView.contains(document.activeElement)) peekView.focus({ preventScroll: true });
+    // An account that is not there has nothing to load; its card is on its way out.
+    if (!state.accountsLoaded || accountById(next)) loadSessions(next, { quiet: true });
   }
 
   function peekRow(acct, s) {
@@ -2667,9 +2730,10 @@ function initPanel() {
     const target = acct.limited ? handoverTarget(state.accounts, acct.id) : null;
     const handover = acct.limited ? h('div', { class: 'peek__actions' }, h('button', {
       class: 'btn btn--secondary btn--sm', type: 'button', disabled: busy,
+      dataset: { key: 'peek-handover-' + s.sessionId },
       title: target ? 'Copy this session to ' + target.name + ' and carry on there' : 'Hand this session over to another account',
       on: { click: () => handOver(acct, s) },
-    }, icon('move'), target ? 'Hand over to ' + target.name : 'Hand over…')) : null;
+    }, icon('move'), h('span', { class: 'peek__btn-text', text: target ? 'Hand over to ' + target.name : 'Hand over…' }))) : null;
     const waitKind = sessionWaitingKind(acct, s);
     const waitText = waitingLabel(waitKind);
     return h('li', {
@@ -2699,22 +2763,24 @@ function initPanel() {
   /** Leave the card for the full panel, on the Sessions tab of the card's account. */
   function peekToSessions(id) {
     state.sessionsAccountId = id;
-    state.tab = 'sessions';
-    call('showPanel');
+    showTab('sessions');
   }
 
   function renderPeek() {
     if (!state.peekId) return;
     const a = accountById(state.peekId);
     if (!a) {
-      // The account went away while its card was open.
-      if (state.accountsLoaded) call('hidePanel');
+      // The account went away while its card was open (the app ignores this once the window is
+      // something else); with no account list at all, the full panel says why.
+      if (state.accountsLoaded) call(state.accounts.length ? 'hideCard' : 'showPanel', state.peekId);
       return;
     }
     const mine = (x) => !!x && x.accountId === a.id;
     const approvals = state.approvals.filter(mine).length;
     const needsYou = state.waiting.filter((w) => mine(w) && w.kind !== 'permission').length;
-    const tone = approvals ? 'warn' : a.limited ? '' : needsYou ? 'accent' : a.running && a.signedIn !== false ? 'running' : '';
+    const back = !a.limited && !needsYou && a.limitReset && !(a.running && a.signedIn === false);
+    const tone = approvals ? 'warn' : a.limited ? '' : needsYou ? 'accent'
+      : back || (a.running && a.signedIn !== false) ? 'running' : '';
     const busy = state.busyAccounts.has(a.id);
 
     peekHead.textContent = '';
@@ -2725,6 +2791,10 @@ function initPanel() {
     peekOpenLabel.textContent = busy ? 'Opening…' : a.running ? 'Switch to window' : 'Open ' + a.name;
     peekOpen.classList.toggle('is-busy', busy);
 
+    withFocusKept(() => renderPeekList(a));
+  }
+
+  function renderPeekList(a) {
     const entry = state.sessions.get(a.id);
     peekList.textContent = '';
     peekList.setAttribute('aria-busy', !entry || (entry.loading && !entry.list) ? 'true' : 'false');
@@ -2752,6 +2822,7 @@ function initPanel() {
     if (total > shown.length) {
       peekList.appendChild(h('li', { class: 'peek__more' }, h('button', {
         class: 'btn btn--ghost btn--sm', type: 'button', text: 'See all ' + total + ' sessions',
+        dataset: { key: 'peek-see-all' },
         on: { click: () => peekToSessions(a.id) },
       })));
     }
@@ -2767,7 +2838,7 @@ function initPanel() {
     state.busyAccounts.add(id);
     state.activeId = id;
     renderPeek();
-    const res = await call('openAccount', id);
+    const res = await call('showAccount', id);
     state.busyAccounts.delete(id);
     state.accountsDirty = true;
     renderAccounts();
@@ -2776,7 +2847,8 @@ function initPanel() {
       openFailedToast(a.name, res);
       return;
     }
-    call('hidePanel');
+    // The app leaves the window alone if it has become something else meanwhile.
+    call('hideCard', id);
   });
 
   subscribe('onShowCard', (id) => setPeek(id));
@@ -3279,6 +3351,14 @@ function initPanel() {
     });
   }, 30 * 1000);
 
+  // The time left on a limited account moves on by itself.
+  setInterval(() => {
+    if (document.hidden || !state.accounts.some((a) => a.limited)) return;
+    state.accountsDirty = true;
+    renderAccounts();
+    renderPeek();
+  }, 30 * 1000);
+
   // The panel window is reused (hidden/shown); refresh sessions when it regains focus.
   let lastFocusRefresh = 0;
   window.addEventListener('focus', () => {
@@ -3349,6 +3429,7 @@ function initPanel() {
       setAccounts(list);
     } else {
       state.accountsLoaded = true;
+      renderPeek();
       accountList.setAttribute('aria-busy', 'false');
       accountList.textContent = '';
       accountList.appendChild(h('li', null, emptyState('alert', "Couldn't load accounts",

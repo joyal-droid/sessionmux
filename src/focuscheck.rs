@@ -29,7 +29,8 @@
 //! (`userData`), the accounts that must be running before the first step (`waitForRunning`) and
 //! the steps. Each step has a `name` (letters, digits, `-` and `_`), the `account` to open, the
 //! surface it is opened from (`via`: `panel` — a click on its row in the panel; `bubble` — a
-//! click on its avatar in the floating button's mini tray; `posted` — opened from posted work
+//! click on the button of the card that its avatar in the floating button's mini tray opens;
+//! `posted` — opened from posted work
 //! with no input event at all), what must happen (`expect`: `front` — its Claude window ends up
 //! in front; `minimised` — its Claude window was in front and the click put it away: minimised
 //! or the app hidden, no window of it on screen any more; `visible-failure` — the open fails and
@@ -41,7 +42,7 @@
 //! 1. the script arranges the windows and writes `<sync>/<name>.go`, optionally with a JSON
 //!    note about what it did;
 //! 2. Sessionmux records what is on screen and gets the click target ready: for `panel` it shows
-//!    the panel on the Accounts tab, for `bubble` it hides the panel. It writes
+//!    the panel on the Accounts tab, for `bubble` it shows the account's card. It writes
 //!    `<sync>/<name>.target.json`: `{"kind":"panel"|"bubble","x":..,"y":..}`, in points from the
 //!    top left of the primary display, or `{"kind":"none"}` for `posted`;
 //! 3. the script posts a real mouse click at that point and writes `<sync>/<name>.clicked`:
@@ -190,7 +191,8 @@ impl Via {
     fn surface(self) -> &'static str {
         match self {
             Via::Panel => "panel",
-            Via::Bubble => "bubble",
+            // What the app names an open from an account's card.
+            Via::Bubble => "card",
             Via::Posted => "check",
         }
     }
@@ -549,9 +551,47 @@ fn panel_target(account: &str) -> Result<(f64, f64), String> {
     Ok((f64::from(page.x) + f("x") + f("w") / 2.0, f64::from(page.y) + f("y") + f("h") / 2.0))
 }
 
+/// Show `account`'s card, as a click on its avatar in the floating button does, and find the
+/// centre of the card's button that opens the account, in screen points.
+fn bubble_target(account: &str) -> Result<(f64, f64), String> {
+    // The avatar must be there to be clicked at all.
+    avatar_target(account)?;
+    let acc = account.to_string();
+    on_main(move || app::check_show_card(&acc)).ok_or("the main thread did not answer")?;
+    let end = Instant::now() + PANEL_WAIT;
+    let window = loop {
+        if let Some(Some((w, true, true))) = on_main(app::check_panel) {
+            break w;
+        }
+        if Instant::now() >= end {
+            return Err("the account's card was not shown with its page ready".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // The button counts once the page is this account's card and has drawn its name.
+    let js = "(() => { const b = document.getElementById('peekOpen'); \
+              const on = document.querySelector('.card--peek .peek__name'); if (!b || !on) return null; \
+              const r = b.getBoundingClientRect(); \
+              return { x: r.left, y: r.top, w: r.width, h: r.height }; })()"
+        .to_string();
+    let end = Instant::now() + PANEL_WAIT;
+    let rect = loop {
+        std::thread::sleep(Duration::from_millis(400));
+        if let Some(r) = panel_eval(js.clone()).filter(|r| r["w"].as_f64().unwrap_or(0.0) > 0.0) {
+            break r;
+        }
+        if Instant::now() >= end {
+            return Err(format!("the card of {account} shows no button to open it"));
+        }
+    };
+    let page = on_main(move || platform::panel::page_rect(window)).flatten().ok_or("the card's page has no frame")?;
+    let f = |k: &str| rect[k].as_f64().unwrap_or(0.0);
+    Ok((f64::from(page.x) + f("x") + f("w") / 2.0, f64::from(page.y) + f("y") + f("h") / 2.0))
+}
+
 /// Hide the panel and find the centre of `account`'s avatar in the floating button, in screen
 /// points.
-fn bubble_target(account: &str) -> Result<(f64, f64), String> {
+fn avatar_target(account: &str) -> Result<(f64, f64), String> {
     on_main(app::check_hide_panel).ok_or("the main thread did not answer")?;
     std::thread::sleep(Duration::from_millis(500));
     let acc = account.to_string();

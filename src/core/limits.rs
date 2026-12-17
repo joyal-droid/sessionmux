@@ -31,7 +31,10 @@
 //! pub fn warning_percent(text: &str) -> Option<u8>
 //! pub fn scan_transcript_tail(path: &Path) -> Option<LimitHit>
 //! pub struct Limited { kind, since, until: Option<u64>, reset_text: Option<String>, source }
-//! impl Limited { pub fn from_hit(&LimitHit, now) -> Limited; pub fn expired(&self, now) -> bool }
+//! impl Limited { pub fn from_hit(&LimitHit, now) -> Limited; pub fn expired(&self, now) -> bool;
+//!                pub fn merged(self, next: Limited) -> Limited }
+//! pub struct LimitReset { kind, at }
+//! pub fn left_label(until, now) -> String
 //! ```
 //!
 //! Every signal is local and credential-free: the rendered error text of a turn that ended on a
@@ -390,6 +393,20 @@ fn transcript_hit(v: &Value, raw: &[u8], now: u64, offset: i64) -> Option<LimitH
     let raw = Prepared::new(&String::from_utf8_lossy(raw));
     let mut hit = hit_from(&p, Some(&raw), now, offset);
     hit.source = LimitSource::Transcript;
+    // Claude Code records the limit itself next to the message: which one, and the second it
+    // resets. That is exact where the text is not (a clock time in a named zone, a model's name).
+    if let Some(info) = v.pointer("/apiErrorParams/rate_limit_info") {
+        if let Some(at) = info.get("resetsAt").and_then(Value::as_u64).filter(|at| *at > 0) {
+            hit.until = Some(if at >= 100_000_000_000 { at / 1000 } else { at });
+        }
+        match info.get("rateLimitType").and_then(Value::as_str) {
+            Some("five_hour") => hit.kind = LimitKind::Session,
+            Some("seven_day") => hit.kind = LimitKind::Weekly,
+            // A weekly limit of one model ("seven_day_opus", ...), unless the text says weekly.
+            Some(t) if t.starts_with("seven_day") && hit.kind == LimitKind::Session => hit.kind = LimitKind::Model,
+            _ => {}
+        }
+    }
     Some(hit)
 }
 
@@ -420,7 +437,40 @@ pub struct Limited {
     pub source: LimitSource,
 }
 
+/// A limit that reset a moment ago: the account can be used again.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct LimitReset {
+    pub kind: LimitKind,
+    /// When the app saw it reset (unix seconds).
+    pub at: u64,
+}
+
+/// How long an account is shown as usable again after its limit reset.
+pub const RESET_SHOWN_SECS: u64 = 30 * 60;
+
+/// The time left until `until` in a few characters, for a badge: "45m", "2h", "47h", "6d".
+/// Minutes are rounded up, so the badge never promises an account sooner than it is back.
+pub fn left_label(until: u64, now: u64) -> String {
+    let left = until.saturating_sub(now);
+    if left >= 48 * 3600 {
+        format!("{}d", left / 86_400)
+    } else if left >= 3600 {
+        format!("{}h", left / 3600)
+    } else {
+        format!("{}m", left.div_ceil(60).max(1))
+    }
+}
+
 impl Limited {
+    /// This state after a new sign of the same limit: the newest sign counts, but a reset time
+    /// known to the second is not given up for one that could only be read from the text.
+    pub fn merged(self, next: Limited) -> Limited {
+        match (self.until, next.until) {
+            (Some(_), None) => Limited { since: next.since, ..self },
+            _ => next,
+        }
+    }
+
     /// The limited state a hit seen at `now` starts.
     pub fn from_hit(hit: &LimitHit, now: u64) -> Limited {
         Limited { kind: hit.kind, since: now, until: hit.until, reset_text: hit.reset_text.clone(), source: hit.source }
@@ -855,6 +905,71 @@ mod tests {
     fn agent_terminated_early() {
         let h = limited("Agent terminated early due to an API error: You've hit your session limit · resets 1pm (Europe/Berlin) (error type rate_limit, HTTP 429)");
         assert_eq!(h.kind, LimitKind::Session);
+    }
+
+    #[test]
+    fn the_recorded_limit_is_exact() {
+        let line = |kind: &str, text: &str| {
+            serde_json::json!({
+                "type": "assistant", "isApiErrorMessage": true, "apiError": "usage_limit_reached", "error": "rate_limit",
+                "apiErrorParams": { "rate_limit_info": { "status": "rejected", "resetsAt": 1_797_064_800u64, "rateLimitType": kind } },
+                "message": { "content": [{ "type": "text", "text": text }] }
+            })
+        };
+        let hit = |kind: &str, text: &str| {
+            let v = line(kind, text);
+            transcript_hit(&v, v.to_string().as_bytes(), 1_797_000_000, 0).unwrap()
+        };
+        // A clock time in a named zone cannot be computed from the text; the record has it.
+        let h = hit("five_hour", "You've hit your 5-hour limit · resets 2:10pm (Asia/Kolkata)");
+        assert_eq!((h.kind, h.until), (LimitKind::Session, Some(1_797_064_800)));
+        assert_eq!(h.reset_text.as_deref(), Some("2:10pm (Asia/Kolkata)"));
+        let h = hit("seven_day", "You've hit your weekly limit · resets Oct 31, 10:30pm (Asia/Kolkata)");
+        assert_eq!((h.kind, h.until), (LimitKind::Weekly, Some(1_797_064_800)));
+        // A model's own weekly limit.
+        let h = hit("seven_day_overage_included", "You've hit your Fable limit · resets Nov 26, 9:30am (Asia/Kolkata)");
+        assert_eq!((h.kind, h.until), (LimitKind::Model, Some(1_797_064_800)));
+        // Without the record, nothing changes.
+        let mut v = line("five_hour", "You've hit your session limit · resets 3:45pm (Asia/Kolkata)");
+        v.as_object_mut().unwrap().remove("apiErrorParams");
+        let h = transcript_hit(&v, b"{}", 1_797_000_000, 0).unwrap();
+        assert_eq!((h.kind, h.until), (LimitKind::Session, None));
+    }
+
+    #[test]
+    fn a_later_vaguer_sign_keeps_the_exact_reset() {
+        let exact = Limited {
+            kind: LimitKind::Weekly,
+            since: 10,
+            until: Some(500),
+            reset_text: None,
+            source: LimitSource::Transcript,
+        };
+        let vague = Limited {
+            kind: LimitKind::Session,
+            since: 20,
+            until: None,
+            reset_text: None,
+            source: LimitSource::HookStopFailure,
+        };
+        let m = exact.clone().merged(vague.clone());
+        assert_eq!((m.kind, m.since, m.until), (LimitKind::Weekly, 20, Some(500)));
+        assert_eq!(vague.clone().merged(exact.clone()), exact);
+        let newer = Limited { until: Some(900), ..exact.clone() };
+        assert_eq!(exact.merged(newer.clone()), newer);
+    }
+
+    #[test]
+    fn the_time_left_fits_a_badge() {
+        assert_eq!(left_label(100, 100), "1m");
+        assert_eq!(left_label(100, 900), "1m");
+        assert_eq!(left_label(161, 100), "2m");
+        assert_eq!(left_label(100 + 59 * 60, 100), "59m");
+        assert_eq!(left_label(100 + 3600, 100), "1h");
+        assert_eq!(left_label(100 + 2 * 3600 + 600, 100), "2h");
+        assert_eq!(left_label(100 + 47 * 3600, 100), "47h");
+        assert_eq!(left_label(100 + 48 * 3600, 100), "2d");
+        assert_eq!(left_label(100 + 6 * 86_400 + 5, 100), "6d");
     }
 
     #[test]

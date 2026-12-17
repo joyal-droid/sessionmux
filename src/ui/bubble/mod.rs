@@ -55,6 +55,11 @@ pub struct BubbleAccount {
     /// Hit its plan limit, shown even while not running: a clock badge in place of the status
     /// dot, on its tray avatar and on the icon.
     pub limited: bool,
+    /// While limited with a known reset time: the time left ("45m", "2h", "6d"), written on the
+    /// badge in place of the clock.
+    pub limit_left: Option<String>,
+    /// Its limit reset a moment ago: a green tick in place of the status dot.
+    pub back: bool,
     /// Requests of this account waiting for the user's approval: an amber count badge on its
     /// tray avatar.
     pub waiting: usize,

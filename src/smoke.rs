@@ -155,6 +155,7 @@ fn steps(out_dir: &Path) -> Result<serde_json::Value, String> {
         <Os as GestureHost>::render_to_png(&out_dir.join("gesture.png"))?;
     }
 
+    let mut card_rounds = 0;
     // Panel: create, wait for __ready, show off-screen without activation, capture each tab.
     let tp = Instant::now();
     app::smoke_show_panel_offscreen()?;
@@ -208,6 +209,7 @@ fn steps(out_dir: &Path) -> Result<serde_json::Value, String> {
         capture(&out_dir.join("panel-card.png"))?;
         app::smoke_show_card(None);
         pump(300);
+        card_rounds = card_stress(&capture)?;
     }
     let Footprint { resident: rss_panel, private: private_panel, helpers: webview_procs } =
         <Os as Capture>::footprint(true);
@@ -245,6 +247,7 @@ fn steps(out_dir: &Path) -> Result<serde_json::Value, String> {
         "trayWindow": tray_window,
         "trayExpected": tray_expected,
         "trayAccounts": n,
+        "cardRounds": card_rounds,
         "panelReadyMs": ready_ms,
         "pageErrors": page_errors.len(),
         "signIn": app::smoke_sign_in(),
@@ -286,6 +289,83 @@ const DEMO_ORG_UUID: &str = "00000000-0000-4000-8000-0000000000a1";
 const DEMO_LIMITED_ACCOUNT: &str = "00000000-0000-4000-9000-000000000003";
 
 /// The demo sessions as the app's session index holds them (Work is the Main account).
+/// Writes the panel window as PNG and returns the image size.
+type Shot<'a> = dyn Fn(&Path) -> Result<(u32, u32), String> + 'a;
+
+/// Avatar clicks, the "⋯" button and the hotkey in quick succession, as the bubble reports them:
+/// after every one the window must be what was asked for last (shown or not, whose card, and at
+/// the card's or the panel's size). Returns the number of rounds.
+fn card_stress(capture: &Shot) -> Result<u32, String> {
+    const ROUNDS: u32 = 30;
+    let shot = std::env::temp_dir().join("sessionmux-smoke-size.png");
+    let expect = |step: &str, visible: bool, card: Option<&str>| {
+        let (v, c) = app::smoke_panel_state();
+        if v == visible && c.as_deref() == card {
+            Ok(())
+        } else {
+            Err(format!("card stress, {step}: expected visible={visible} card={card:?}, got visible={v} card={c:?}"))
+        }
+    };
+    let ids = app::smoke_tray_ids();
+    let Some(last) = ids.last() else { return Err("card stress: no accounts in the tray".into()) };
+    app::smoke_show_card(None);
+    pump(150);
+    let full = capture(&shot)?;
+    for round in 0..ROUNDS {
+        // One avatar after another: each click shows that account's card.
+        for id in &ids {
+            app::smoke_avatar_click(id);
+            expect("avatar click", true, Some(id))?;
+        }
+        // The same avatar again closes it, and once more opens it.
+        app::smoke_avatar_click(last);
+        expect("second click on the same avatar", false, Some(last))?;
+        app::smoke_avatar_click(last);
+        expect("third click on the same avatar", true, Some(last))?;
+        if round % 5 == 0 {
+            pump(60);
+            let card = capture(&shot)?;
+            // 320 x 400 against 380 x 580, whatever the display's scale.
+            let scaled = |v: u32, from: u32, to: u32| {
+                let want = i64::from(v) * i64::from(to) / i64::from(from);
+                want - 1..=want + 1
+            };
+            if !scaled(full.0, 380, 320).contains(&i64::from(card.0))
+                || !scaled(full.1, 580, 400).contains(&i64::from(card.1))
+            {
+                return Err(format!("card stress, round {round}: the card is {card:?}, the panel {full:?}"));
+            }
+        }
+        // The "⋯" button (or the hotkey) turns a card into the full panel, then hides it.
+        app::toggle_panel();
+        expect("more button over a card", true, None)?;
+        if round % 5 == 0 {
+            pump(60);
+            let now = capture(&shot)?;
+            if now != full {
+                return Err(format!("card stress, round {round}: the panel came back as {now:?}, not {full:?}"));
+            }
+        }
+        app::toggle_panel();
+        expect("more button over the panel", false, None)?;
+        // A card that was closed by its own avatar: the hotkey shows the full panel, not the card.
+        app::smoke_avatar_click(last);
+        app::smoke_avatar_click(last);
+        expect("card closed again", false, Some(last))?;
+        app::toggle_panel();
+        expect("hotkey after a closed card", true, None)?;
+        app::toggle_panel();
+        expect("hotkey again", false, None)?;
+    }
+    // An account that does not exist changes nothing.
+    app::smoke_avatar_click("no-such-account");
+    expect("unknown account", false, None)?;
+    let _ = std::fs::remove_file(&shot);
+    app::smoke_show_card(None);
+    pump(300);
+    Ok(ROUNDS)
+}
+
 fn demo_sessions() -> Vec<app::SmokeSession<'static>> {
     DEMO_SESSIONS.iter().map(|(id, cli, title, ..)| ("main", *id, *cli, *title)).collect()
 }

@@ -49,7 +49,7 @@
 #       S2  panel row, Second's window closed with Cmd-W               must reopen and come forward
 #       S3  panel row, Second's window minimised, raise setting off    recorded
 #           (the settings file leaves "Bring minimised Claude windows to the front" off)
-#       S4  floating button avatar, Second's window closed with Cmd-W  must reopen and come forward
+#       S4  the card of Second's avatar, its window closed with Cmd-W  must reopen and come forward
 #       S5  panel row, Second's window closed and Claude stopped      must fail visibly in the panel
 #       S6  opened from posted work, with no input event               recorded
 #       S7  panel row, Second's window closed with Cmd-W, raise setting   must reopen and come forward

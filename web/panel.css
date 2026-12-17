@@ -1904,3 +1904,32 @@ kbd {
 /* The card is one account's: its requests need no account line of their own. */
 .peek__approvals .appr__head .avatar,
 .peek__approvals .appr__acct { display: none; }
+/* A long account name shortens inside the button instead of widening it. */
+.footer--peek .btn { min-width: 0; }
+#peekOpenLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peek__actions { min-width: 0; }
+.peek__actions .btn { min-width: 0; max-width: 100%; }
+.peek__btn-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Long names without spaces wrap inside a dialog instead of running out of it. */
+.dialog__title,
+.dialog__body,
+.check__label { overflow-wrap: anywhere; }
+
+/* A dialog taller than the window scrolls inside it, so its title and buttons stay in reach. */
+.dialog {
+  max-height: 100%;
+  overflow-y: auto;
+}
+.card--peek .dialog-scrim { padding: var(--s-3); }
+.card--peek .dialog { padding: var(--s-4); }
