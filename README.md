@@ -9,9 +9,9 @@ Windows 10 and 11, 64-bit · about 0.7 MB · installs for your user, no administ
 
 If Windows shows "Windows protected your PC", choose **More info**, then **Run anyway** ([why](#why-does-windows-show-a-smartscreen-warning)).
 
-<a href="https://github.com/joyal-droid/sessionmux/releases/download/v1.1.0-preview.3/Sessionmux-macOS.dmg"><img src="docs/download-button-macos.png" width="360" alt="Download Sessionmux-macOS.dmg for macOS, preview"></a>
+<a href="https://github.com/joyal-droid/sessionmux/releases/download/v1.1.0-preview.4/Sessionmux-macOS.dmg"><img src="docs/download-button-macos.png" width="360" alt="Download Sessionmux-macOS.dmg for macOS, preview"></a>
 
-**Preview** · macOS 13 or later · one app for Apple silicon and Intel · [release page](https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.3)
+**Preview** · macOS 13 or later · one app for Apple silicon and Intel · [release page](https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.4)
 
 Built and tested automatically, [not yet verified on a Mac](#not-yet-verified-on-a-mac). macOS asks you to confirm it once with **Open Anyway** ([how](#install-on-macos)).
 
@@ -67,7 +67,8 @@ said in brackets.
 - **Move or copy Claude Code sessions between accounts** on the Sessions tab, with the transcript,
   the scratch folder and the project memory, even while the session's tab is open in Claude. A
   closed session's original is removed only after the copy succeeded; the original of a session
-  that is still open stays open in its account until you close it there.
+  that is still open stays open in its account until you close it there. Cowork sessions move and
+  copy too, and **All · Code · Cowork** shows one kind or both.
 - **Hand over a session** to another account, from a session's **…** menu or automatically when
   an account hits its plan limit: Sessionmux copies the session to the next signed-in account that
   is not limited and opens that account's Claude window if it is closed. An open window is never
@@ -158,7 +159,7 @@ The macOS app is a preview. It has the full feature set of the Windows app and p
 checks on GitHub's macOS machines (Apple silicon and Intel, macOS 15 and 26), but nobody has tried
 it on a real Mac yet; see [Not yet verified on a Mac](#not-yet-verified-on-a-mac). It is built from
 the [`macos` branch](https://github.com/joyal-droid/sessionmux/tree/macos) and published as the
-pre-release [v1.1.0-preview.3](https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.3),
+pre-release [v1.1.0-preview.4](https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.4),
 next to a Windows installer of the same version. Once it has been checked on a real Mac, it moves
 into the main branch and the normal releases, and the preview label goes.
 
@@ -187,8 +188,8 @@ into the main branch and the normal releases, and the preview label goes.
 
 #### Install on macOS
 
-1. Download [Sessionmux-macOS.dmg](https://github.com/joyal-droid/sessionmux/releases/download/v1.1.0-preview.3/Sessionmux-macOS.dmg)
-   from the [pre-release](https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.3)
+1. Download [Sessionmux-macOS.dmg](https://github.com/joyal-droid/sessionmux/releases/download/v1.1.0-preview.4/Sessionmux-macOS.dmg)
+   from the [pre-release](https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.4)
    (a `.zip` of the same app is there too) and optionally [verify it](#verify-your-download).
 2. Open the disk image. In the window that opens, drag **Sessionmux** onto **Applications**, then
    eject the disk image. Run the app from Applications, not from the disk image: approval from the
@@ -299,7 +300,7 @@ provenance):
 
 ```sh
 gh attestation verify Sessionmux-Setup-<version>.exe --repo joyal-droid/sessionmux --signer-workflow joyal-droid/sessionmux/.github/workflows/release.yml
-gh attestation verify Sessionmux-macOS.dmg --repo joyal-droid/sessionmux --signer-workflow joyal-droid/sessionmux/.github/workflows/release.yml --source-ref refs/tags/v1.1.0-preview.3
+gh attestation verify Sessionmux-macOS.dmg --repo joyal-droid/sessionmux --signer-workflow joyal-droid/sessionmux/.github/workflows/release.yml --source-ref refs/tags/v1.1.0-preview.4
 ```
 
 [SECURITY.md](SECURITY.md#verifying-a-download) explains both checks and how to rebuild the exe
@@ -349,12 +350,22 @@ only your user can open. Details: [docs/architecture.md](docs/architecture.md).
 
 ## Sessions
 
-The **Sessions** tab lists the Code-tab sessions of each account, with a **Running** badge on the
-ones that are open in Claude.
+The **Sessions** tab lists the Code-tab and Cowork sessions of each account, with a **Running**
+badge on the Code sessions that are open in Claude. Each row says **Code** or **Cowork**, and
+**All · Code · Cowork** above the search box shows one kind or both; the search applies within
+that choice.
 
 - **Move to and Copy to** copy the session record with new internal IDs, its transcript, its
   scratch folder and the project memory to another account. The target account must be signed in
   and have opened the Code tab once; restart its Claude window to see the session there.
+- **Cowork sessions** move and copy the same way: Sessionmux writes a new session in the target
+  account with the conversation, its outputs and its uploads, the way Claude does when it imports
+  a session itself. Settings tied to the source account (projects, connectors, scheduled tasks)
+  stay behind, and scheduled or dispatched Cowork tasks are not listed. The target account must
+  have used Code or Cowork once. Claude reads Cowork sessions when it starts, so a copy shows in
+  the target after its Claude is restarted, and a move out of an account whose Claude is open
+  leaves the original there until you quit Claude and delete it. Deleting a Cowork session needs
+  that account's Claude closed.
 - **Even while the tab is open.** Copy and move also work on a session that is open in Claude.
   Sessionmux copies it as it is at that moment, so anything Claude is still writing will not be in
   the copy. When you move an open session, the original stays open in its account (Claude still

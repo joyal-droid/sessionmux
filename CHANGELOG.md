@@ -29,6 +29,20 @@ All notable changes to this project are documented in this file. The format foll
   the limit resets, the avatar shows a green tick and the account reads "Ready again" for 30
   minutes or until you open it.
 
+## [1.1.0-preview.4] - 2026-10-30
+
+The fourth macOS preview, a GitHub pre-release built from the `macos` branch, with a Windows
+installer of the same code.
+
+### Added
+
+- The Sessions tab lists Cowork sessions next to Code sessions. Each row is marked **Code** or
+  **Cowork**, and **All · Code · Cowork** above the search box filters the list.
+- Cowork sessions can be moved, copied and deleted like Code sessions: the conversation, outputs
+  and uploads go to a new session in the other account, without the settings that belong to the
+  source account. The copy shows after the target's Claude is restarted; a move out of an account
+  whose Claude is open leaves the original there.
+
 ## [1.1.0-preview.3] - 2026-10-29
 
 The third macOS preview, a GitHub pre-release built from the `macos` branch, with a Windows
@@ -131,6 +145,7 @@ First public release: a multi-account switcher for Claude Desktop on Windows.
   non-affiliation notice.
 
 [Unreleased]: https://github.com/joyal-droid/sessionmux/compare/v1.0.0...HEAD
+[1.1.0-preview.4]: https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.4
 [1.1.0-preview.3]: https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.3
 [1.1.0-preview.2]: https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.2
 [1.1.0-preview.1]: https://github.com/joyal-droid/sessionmux/releases/tag/v1.1.0-preview.1
